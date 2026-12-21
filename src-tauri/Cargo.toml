@@ -1,6 +1,6 @@
 [package]
 name = "lawcrm"
-version = "0.1.1"
+version = "0.2.0"
 description = "CRM + Financeiro + Tarefas para escritórios de advocacia — local-first"
 authors = ["LawCRM"]
 edition = "2021"

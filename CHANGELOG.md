@@ -3,6 +3,35 @@
 Formato: uma seção por versão, da mais nova para a mais antiga. O texto da seção vira a descrição
 do rascunho de release no GitHub (veja `.github/workflows/release.yml`).
 
+## [0.2.0] — 2026-12-21
+
+Atualização sem perda de dados: ao abrir, o LawCRM guarda uma cópia do banco antigo
+(`antes-de-atualizar-….zip`, na pasta de backups) e só então converte para o novo formato.
+
+### Andamentos (DJEN)
+- Nova aba **Andamentos** (`Alt+6`; Configurações passa a `Alt+7`) com as publicações do **DJEN — Diário
+  de Justiça Eletrônico Nacional** (CNJ), de **todos os tribunais**, buscadas só pelo número da OAB e a UF
+  dos advogados cadastrados.
+- Botão **Atualizar** (`F5`) para o período escolhido e busca automática uma vez por dia ao abrir o app.
+  É a única parte do LawCRM que usa a internet; o serviço do CNJ só aceita conexões do Brasil.
+- Publicações **salvas no computador** (leitura sem internet, sem duplicar), ligadas ao processo e ao
+  cliente pelo número CNJ. Filtros por período, advogado, texto e não lidas; contador de não lidas no menu.
+- **Transformar em tarefa**: prazo em dias úteis (5, 10, 15, 30 ou outro) contado da publicação, sem fins de
+  semana, feriados nacionais e recesso forense; vencimento e **urgência sugerida** editáveis; tarefa
+  pendente com processo, cliente e advogado intimado.
+- **Ver publicação**: texto completo, copiar, abrir no tribunal ou a certidão do DJEN.
+
+### Clientes
+- Botão **Ferramentas** na ficha do cliente:
+  - **Gerar procuração**: advogados outorgados, cláusula ad judicia / et extra, poderes especiais do CPC
+    art. 105 em caixas de marcar e poderes específicos em texto livre. O texto sai com a qualificação
+    completa, a cidade do cliente e a data por extenso, direto na área de transferência. Os poderes ficam
+    **marcados na ficha** do cliente.
+  - **Declaração de hipossuficiência**, pronta para colar.
+
+### Configurações
+- **Iniciar com o sistema**: o LawCRM abre ao entrar no computador, direto na bandeja.
+
 ## [0.1.1] — 2026-12-21
 
 Atualização sem perda de dados: ao abrir, o LawCRM guarda uma cópia do banco antigo

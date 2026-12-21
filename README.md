@@ -8,9 +8,11 @@ a UF e o período; todo o resto funciona offline.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **versão 0.1.1** — qualificação de clientes e advogados, processos extrajudiciais, lembretes de
-> tarefas com notificação e bandeja, contratos parcelados com aviso de cobrança, NFS-e, exportação para o
-> contador (XML e Carnê-Leão Web) e transferência de todos os dados entre computadores.
+> Status: **versão 0.2.0** — Andamentos com as publicações do DJEN (CNJ) por OAB/UF e conversão em tarefa
+> com prazo em dias úteis, iniciar com o sistema, e Ferramentas do cliente (procuração com poderes marcados e
+> declaração de hipossuficiência). Antes, na 0.1.1: qualificação de clientes e advogados, processos
+> extrajudiciais, lembretes e bandeja, contratos parcelados com aviso de cobrança, NFS-e e exportação para o
+> contador.
 > Novidades em [CHANGELOG.md](CHANGELOG.md); veja também o [Roadmap](#roadmap).
 
 ---
@@ -374,4 +376,4 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 12. ✅ Versão 0.1.1 — **v0.1.1**
 13. ✅ Andamentos: publicações do DJEN por OAB/UF, guardadas localmente, transformar em tarefa com prazo em dias úteis
 14. ✅ Iniciar com o sistema e Ferramentas do cliente (procuração com poderes marcados, declaração de hipossuficiência)
-15. Versão 0.2.0
+15. ✅ Versão 0.2.0 — **v0.2.0**
