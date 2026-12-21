@@ -17,6 +17,9 @@ use tauri::{Manager, RunEvent, WindowEvent};
 use crate::db::Db;
 use crate::paths::AppPaths;
 
+/// Argumento passado pelo atalho de "Iniciar com o sistema".
+pub const AUTOSTART_ARG: &str = "--autostart";
+
 /// Estado compartilhado entre comandos.
 pub struct AppState {
     pub db: Db,
@@ -87,7 +90,7 @@ pub fn run() {
                 // `lawcrm --quit`: encerra a instância aberta (scripts, instaladores, testes).
                 tracing::info!("sair a pedido de outra instância (--quit)");
                 app.exit(0);
-            } else {
+            } else if !args.iter().any(|a| a == AUTOSTART_ARG) {
                 tray::show_main(app);
             }
         }))
@@ -95,6 +98,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        // "Iniciar com o sistema": o atalho criado passa --autostart (abre direto na bandeja).
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(AUTOSTART_ARG)
+                .app_name("LawCRM")
+                .build(),
+        )
         .manage(tray::TrayStatus::default())
         // Os plugins (inclusive single-instance) já rodaram aqui: uma segunda instância sai
         // antes de tocar no banco.
@@ -107,7 +117,21 @@ pub fn run() {
             let db = open_database(&paths)?;
             app.manage(AppState { db, paths });
             let handle = app.handle().clone();
-            tray::setup(&handle);
+            let tray_ok = tray::setup(&handle);
+            // Aberto pelo sistema ao ligar o computador: fica só na bandeja, sem abrir a janela.
+            if tray_ok && std::env::args().any(|a| a == AUTOSTART_ARG) {
+                let to_tray = {
+                    let state = app.state::<AppState>();
+                    let conn = state.db.conn()?;
+                    db::settings::close_to_tray(&conn)?
+                };
+                if to_tray {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.hide();
+                        tracing::info!("iniciado com o sistema: janela na bandeja");
+                    }
+                }
+            }
             // Clique na notificação de um lembrete: traz a janela e abre a tarefa.
             {
                 use tauri::Emitter;
@@ -148,6 +172,11 @@ pub fn run() {
             commands::app::notifications_test,
             commands::settings::settings_get,
             commands::settings::settings_set,
+            commands::settings::autostart_get,
+            commands::settings::autostart_set,
+            commands::pecas::documents_powers_info,
+            commands::pecas::documents_power_of_attorney,
+            commands::pecas::documents_hardship,
             commands::search::global_search,
             commands::clients::clients_list,
             commands::clients::clients_detail,

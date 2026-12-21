@@ -125,6 +125,24 @@ O arquivo é o mesmo formato do backup e contém dados pessoais: transporte-o co
   Advogados vindos da versão 0.1.0 aparecem como "cadastro incompleto" até serem editados. Um advogado com
   processos pode ser desativado (sai das listas de escolha), mas não excluído.
 
+### Ferramentas do cliente: procuração e declaração de hipossuficiência
+
+Na ficha do cliente, o botão **Ferramentas** tem:
+
+- **Gerar procuração**: escolha os advogados outorgados (vem marcado o responsável pelos processos ativos do
+  cliente) e marque os poderes. Na cláusula geral há *foro em geral (ad judicia)* e *extrajudicial (et extra)*.
+  Os poderes especiais (CPC art. 105) são: substabelecer, receber citação, confessar, reconhecer a procedência do
+  pedido, transigir, desistir, renunciar ao direito, receber e dar quitação, firmar compromisso, levantar alvarás e
+  declarar hipossuficiência. O campo **Poderes específicos** recebe texto livre (ex.: representação perante o INSS
+  ou para um ato determinado). O texto completo usa a qualificação do cliente e dos advogados, com a concordância
+  certa (outorgante/outorgada, procurador/procuradores). Fecha com a cidade do endereço do cliente, a data de hoje
+  por extenso e a linha de assinatura, e vai direto para a **área de transferência**. Os poderes ficam
+  **marcados na ficha** (data e advogados), e a próxima procuração já abre com eles.
+- **Declaração de hipossuficiência**: gera e copia a declaração (CF art. 5º, LXXIV; CPC arts. 98 e 99; Lei
+  7.115/1983) com a qualificação, a cidade do cliente e a data de hoje.
+
+Se faltar algo no cadastro, como cidade, RG ou estado civil, o texto sai assim mesmo e o app avisa o que completar.
+
 ## Lembretes e bandeja
 
 - Na tarefa, informe **data e hora** do prazo e escolha o **Lembrete**: 5, 10, 15, 20, 25 ou 30 minutos, 1 hora,
@@ -133,9 +151,14 @@ O arquivo é o mesmo formato do backup e contém dados pessoais: transporte-o co
   Tarefas concluídas não avisam. Lembretes perdidos com o app fechado aparecem ao abrir, se o prazo não passou há
   mais de 24 horas.
 - Os lembretes só chegam com o LawCRM rodando. Por isso, **fechar a janela mantém o app na bandeja** do sistema
-  (dá para desligar em Configurações → Lembretes e bandeja). Para encerrar: **Sair** no menu do ícone da bandeja,
+  (dá para desligar em Configurações → Inicialização, lembretes e bandeja). Para encerrar: **Sair** no menu do ícone da bandeja,
   `Ctrl+Q`, ou `lawcrm --quit` num terminal/script. Abrir o LawCRM de novo só traz a janela de volta (uma única
   instância) — isso vale também onde o ícone da bandeja não aparece, como o GNOME sem a extensão AppIndicator.
+- **Iniciar com o sistema** (Configurações → Inicialização, lembretes e bandeja) abre o LawCRM ao entrar no
+  computador, direto na bandeja, sem abrir a janela. Assim os lembretes e a busca diária no DJEN funcionam sem
+  precisar abrir o app. No Windows ele entra na inicialização do usuário; no Linux, em
+  `~/.config/autostart/LawCRM.desktop`, apontando para o AppImage. Se o AppImage mudar de pasta, desligue e
+  ligue a opção de novo.
 - **Testar notificação** em Configurações confere se o sistema exibe os avisos.
 - Linux: sem `libayatana-appindicator`/`shared-mime-info` no sistema (o AppImage já traz a primeira), o app roda
   sem bandeja e fechar a janela encerra. Desligamento do sistema (SIGTERM) encerra o app de forma limpa.
@@ -350,5 +373,5 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 11. ✅ Financeiro: contratos à vista/parcelados com recebíveis futuros, aviso de cobrança na véspera, NFS-e, exportação XML e CSV do Carnê-Leão Web
 12. ✅ Versão 0.1.1 — **v0.1.1**
 13. ✅ Andamentos: publicações do DJEN por OAB/UF, guardadas localmente, transformar em tarefa com prazo em dias úteis
-14. Iniciar com o sistema e Ferramentas do cliente (procuração com poderes marcados, declaração de hipossuficiência)
+14. ✅ Iniciar com o sistema e Ferramentas do cliente (procuração com poderes marcados, declaração de hipossuficiência)
 15. Versão 0.2.0

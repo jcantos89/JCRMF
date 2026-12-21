@@ -10,6 +10,7 @@ pub mod dev;
 pub mod finance;
 pub mod lawyers;
 pub mod maintenance;
+pub mod pecas;
 pub mod publications;
 pub mod search;
 pub mod settings;

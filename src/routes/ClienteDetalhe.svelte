@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, errorMessage, type ClientDetail, type Task, type Transaction } from "../lib/api";
+  import { api, errorMessage, type ClientDetail, type PowersInfo, type Task, type Transaction } from "../lib/api";
+  import PowerOfAttorneyForm from "../lib/components/PowerOfAttorneyForm.svelte";
   import TaskForm from "../lib/components/TaskForm.svelte";
   import TaskItem from "../lib/components/TaskItem.svelte";
   import TransactionForm from "../lib/components/TransactionForm.svelte";
@@ -39,11 +40,60 @@
     }
   }
 
+  // ---- Ferramentas: procuração e declaração de hipossuficiência
+  let powersInfo = $state<PowersInfo | null>(null);
+  let poaOpen = $state(false);
+  let toolsOpen = $state(false);
+  let toolsBtn = $state<HTMLButtonElement>();
+  let toolsMenu = $state<HTMLElement>();
+
+  const poa = $derived(powersInfo?.last ?? null);
+  const powerLabel = (k: string) => powersInfo?.catalog.find(([key]) => key === k)?.[1] ?? k;
+
+  function openTools() {
+    toolsOpen = !toolsOpen;
+    if (toolsOpen) setTimeout(() => toolsMenu?.querySelector<HTMLElement>("button")?.focus());
+  }
+
+  function closeTools(focusBack = true) {
+    toolsOpen = false;
+    if (focusBack) toolsBtn?.focus();
+  }
+
+  function toolsKey(e: KeyboardEvent) {
+    const items = [...(toolsMenu?.querySelectorAll<HTMLElement>("button") ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTools(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+    else if (e.key === "Tab") closeTools(false);
+  }
+
+  function toolPoa() {
+    closeTools(false);
+    poaOpen = true;
+  }
+
+  async function toolHardship() {
+    closeTools();
+    try {
+      const d = await api.documents.hardship(id);
+      if (d.missing.length) {
+        toast(`Declaração copiada — cole com Ctrl+V. Faltam no cadastro: ${d.missing.join(", ")}.`, "info", 9000);
+      } else {
+        toast("Declaração de hipossuficiência copiada — é só colar (Ctrl+V).");
+      }
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
   async function load() {
     try {
-      [data, taskList] = await Promise.all([
+      [data, taskList, powersInfo] = await Promise.all([
         api.clients.detail(id),
         api.tasks.list({ client_id: id, include_done: true }),
+        api.documents.powersInfo(id).catch(() => null),
       ]);
       notFound = false;
     } catch (e) {
@@ -171,7 +221,7 @@
   {:else if !data || !c}
     <p class="muted">Carregando…</p>
   {:else}
-    <div class="page-head">
+    <div class="page-head head-client">
       <div>
         <h1>{c.name}</h1>
         <p class="meta muted">
@@ -187,6 +237,24 @@
         <button onclick={copyQualification} title="Copia a qualificação completa para colar em petições">
           <Icon name="copy" size={15} /> Copiar qualificação
         </button>
+        <div class="tools">
+          <button bind:this={toolsBtn} onclick={openTools} aria-haspopup="menu" aria-expanded={toolsOpen}>
+            <Icon name="tool" size={15} /> Ferramentas <span aria-hidden="true" class="caret">▾</span>
+          </button>
+          {#if toolsOpen}
+            <div class="scrim-menu" onclick={() => closeTools(false)} aria-hidden="true"></div>
+            <div class="menu card" role="menu" tabindex="-1" bind:this={toolsMenu} onkeydown={toolsKey}>
+              <button role="menuitem" onclick={toolPoa}>
+                <strong>Gerar procuração</strong>
+                <span class="muted">Escolha advogados e poderes; o texto vai para a área de transferência.</span>
+              </button>
+              <button role="menuitem" onclick={toolHardship}>
+                <strong>Declaração de hipossuficiência</strong>
+                <span class="muted">Copia pronta para colar, com a cidade do cliente e a data de hoje.</span>
+              </button>
+            </div>
+          {/if}
+        </div>
         <button class="primary" onclick={() => (editOpen = true)} aria-keyshortcuts="Control+E" title="Editar (Ctrl+E)">Editar</button>
       </div>
     </div>
@@ -212,6 +280,16 @@
                 c.profession,
               ].filter(Boolean).join(", ") || "—"}
               {#if c.rg}<span class="muted"> · RG {c.rg}{c.rg_issuer ? ` ${c.rg_issuer}` : ""}</span>{/if}
+            </dd>
+          {/if}
+          {#if poa}
+            <dt>Procuração</dt>
+            <dd>
+              <span class="muted small">Gerada em {formatDate(poa.created_at)} · {poa.lawyer_names.join(", ")}</span>
+              <ul class="powers" aria-label="Poderes na procuração">
+                {#each poa.powers as k (k)}<li><Icon name="check" size={13} />{powerLabel(k)}</li>{/each}
+                {#if poa.special}<li class="special" title={poa.special}><Icon name="check" size={13} /><span>{poa.special}</span></li>{/if}
+              </ul>
             </dd>
           {/if}
           {#if c.notes}<dt>Observações internas</dt><dd class="notes">{c.notes}</dd>{/if}
@@ -299,6 +377,10 @@
 
 <ClientForm bind:open={editOpen} client={data?.client ?? null} onsaved={() => load()} />
 <TaskForm bind:open={taskEditOpen} task={taskEditing} />
+{#if c}
+  <PowerOfAttorneyForm bind:open={poaOpen} clientId={c.id} clientName={c.name}
+    onsaved={(p) => powersInfo && (powersInfo = { ...powersInfo, last: p })} />
+{/if}
 <TransactionForm bind:open={txOpen} tx={txEditing} preset={c ? { client_id: c.id, client_name: c.name } : null} />
 <CaseForm bind:open={caseOpen} presetClient={c ? { id: c.id, name: c.name } : null}
   onsaved={(k) => router.go("processos", k.id)} />
@@ -308,8 +390,33 @@
   .back { display: inline-block; margin-bottom: 0.75rem; text-decoration: none; color: var(--text-muted); font-size: 0.92rem; }
   .back:hover { color: var(--accent); }
   .meta { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
-  .actions { display: flex; gap: 0.5rem; }
+  .head-client { flex-wrap: wrap; }
+  .head-client > div:first-child { flex: 1 1 16rem; min-width: 0; }
+  .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; align-items: center; flex: 0 0 auto; margin-left: auto; }
+  .actions > button, .tools > button { white-space: nowrap; }
   .danger-text { color: var(--danger); }
+  .tools { position: relative; }
+  .caret { font-size: 0.75rem; opacity: 0.7; }
+  .scrim-menu { position: fixed; inset: 0; z-index: 30; }
+  .menu {
+    position: absolute; right: 0; top: calc(100% + 4px); z-index: 31; width: 21rem; padding: 0.35rem;
+    display: grid; gap: 2px; box-shadow: var(--shadow);
+  }
+  .menu button {
+    border: none; background: transparent; display: grid; gap: 0.1rem; text-align: left; justify-items: start;
+    padding: 0.55rem 0.65rem; border-radius: var(--radius);
+  }
+  .menu button:hover, .menu button:focus-visible { background: var(--surface-2); outline: none; }
+  .menu button span { font-size: 0.8rem; font-weight: 400; }
+  .small { font-size: 0.82rem; }
+  ul.powers { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+  ul.powers li {
+    display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.08rem 0.5rem; border: none;
+    border-radius: 999px; font-size: 0.8rem; background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+  }
+  ul.powers li.special { max-width: 100%; }
+  ul.powers li.special span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .top { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; margin-bottom: 1.25rem; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.45rem 1.25rem; margin: 0; }
   dt { color: var(--text-muted); font-size: 0.9rem; }

@@ -534,6 +534,34 @@ export interface SeedReport {
   transactions: number;
 }
 
+export interface PowerOfAttorney {
+  id: number;
+  client_id: number;
+  lawyer_ids: number[];
+  lawyer_names: string[];
+  powers: string[];
+  special: string | null;
+  created_at: string;
+}
+
+export interface PowersInfo {
+  last: PowerOfAttorney | null;
+  suggested_lawyer_ids: number[];
+  /** [chave, rótulo] na ordem do texto */
+  catalog: [string, string][];
+}
+
+export interface PowerOfAttorneyInput {
+  lawyer_ids: number[];
+  powers: string[];
+  special: string | null;
+}
+
+export interface DocumentText {
+  text: string;
+  missing: string[];
+}
+
 export interface Publication {
   id: number;
   djen_id: number;
@@ -648,6 +676,18 @@ export const api = {
     create: (input: ContractInput) => call<ContractDetail>("contracts_create", { input }),
     update: (id: number, input: ContractUpdate) => call<ContractDetail>("contracts_update", { id, input }),
     remove: (id: number) => call<void>("contracts_delete", { id }),
+  },
+  autostart: {
+    get: () => call<boolean>("autostart_get"),
+    set: (enabled: boolean) => call<boolean>("autostart_set", { enabled }),
+  },
+  documents: {
+    powersInfo: (clientId: number) => call<PowersInfo>("documents_powers_info", { clientId }),
+    /** Gera, copia para a área de transferência e grava os poderes no cliente. */
+    powerOfAttorney: (clientId: number, input: PowerOfAttorneyInput) =>
+      call<{ document: DocumentText; saved: PowerOfAttorney }>("documents_power_of_attorney", { clientId, input }),
+    /** Gera e copia para a área de transferência. */
+    hardship: (clientId: number) => call<DocumentText>("documents_hardship", { clientId }),
   },
   publications: {
     list: (filter: PublicationFilter) => call<Publication[]>("publications_list", { filter }),

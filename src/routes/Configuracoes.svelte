@@ -18,6 +18,7 @@
   let nameError = $state("");
   let hasData = $state(true);
   let closeToTray = $state(true);
+  let autostart = $state<boolean | null>(null);
   /** Operação longa em andamento (desabilita os botões). */
   let busy = $state<string | null>(null);
   let fileInput = $state<HTMLInputElement>();
@@ -31,6 +32,7 @@
       accent = s.accent_color ?? "#1f6feb";
       lastBackup = s.last_backup_at ?? null;
       closeToTray = s.close_to_tray !== "0";
+      api.autostart.get().then((v) => (autostart = v)).catch(() => (autostart = null));
       [info, hasData, locals] = await Promise.all([api.appInfo(), api.dev.hasData(), api.maintenance.localBackups()]);
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -65,6 +67,15 @@
       await api.settings.set("close_to_tray", on ? "1" : "0");
       closeToTray = on;
       toast(on ? "Fechar a janela mantém o LawCRM na bandeja." : "Fechar a janela encerra o LawCRM.");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
+
+  async function setAutostart(on: boolean) {
+    try {
+      autostart = await api.autostart.set(on);
+      toast(autostart ? "O LawCRM vai abrir junto com o sistema." : "O LawCRM não abre mais com o sistema.");
     } catch (err) {
       toast(errorMessage(err), "error");
     }
@@ -257,7 +268,7 @@
   <Advogados />
 
   <section class="card form" aria-labelledby="rm-title">
-    <h2 id="rm-title">Lembretes e bandeja</h2>
+    <h2 id="rm-title">Inicialização, lembretes e bandeja</h2>
     <p class="muted intro">
       Tarefas com lembrete geram uma notificação do sistema na antecedência escolhida. Os lembretes só chegam com o
       LawCRM aberto — por isso, ao fechar a janela, ele pode continuar rodando na bandeja do sistema.
@@ -272,6 +283,15 @@
         <span>Ao fechar a janela, manter o LawCRM na bandeja
           <span class="hint muted">Para encerrar: <strong>Sair</strong> no ícone da bandeja ou <kbd>Ctrl+Q</kbd>.
           Abrir o LawCRM de novo traz a janela de volta.</span></span>
+      </label>
+    {/if}
+    {#if autostart !== null}
+      <label class="check">
+        <input type="checkbox" checked={autostart} onchange={(e) => setAutostart(e.currentTarget.checked)} />
+        <span>Iniciar com o sistema
+          <span class="hint muted">Abre o LawCRM ao entrar no computador{info?.tray_available === false || !closeToTray
+            ? "" : ", direto na bandeja (sem abrir a janela)"} — assim os lembretes e a busca diária no DJEN
+            funcionam sem precisar lembrar de abrir o app.</span></span>
       </label>
     {/if}
     <div class="actions">
