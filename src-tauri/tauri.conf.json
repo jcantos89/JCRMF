@@ -30,6 +30,8 @@
     "active": true,
     "targets": ["appimage", "nsis"],
     "category": "Business",
+    "publisher": "LawCRM",
+    "copyright": "© 2026 LawCRM",
     "shortDescription": "CRM, financeiro e tarefas para escritórios de advocacia",
     "longDescription": "Aplicativo local-first para pequenos escritórios de advocacia: clientes, processos, tarefas e financeiro, tudo offline.",
     "icon": [
@@ -45,7 +47,8 @@
     "windows": {
       "nsis": {
         "languages": ["PortugueseBR"],
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
       }
     }
   }
