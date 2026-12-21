@@ -42,9 +42,10 @@ for ($i = 0; $i -lt 90; $i++) {
   if ($app.HasExited) { Fail "o app terminou sozinho (código $($app.ExitCode))" }
   $app.Refresh()
   $log = LogFile
-  if ($log -and $app.MainWindowHandle -ne 0 -and (WebViewProcs)) { $ok = $true; break }
+  $db = Test-Path (Join-Path $DataDir "lawcrm.sqlite3")
+  if ($log -and $db -and $app.MainWindowHandle -ne 0 -and (WebViewProcs)) { $ok = $true; break }
 }
-if (-not $ok) { Fail "janela/WebView2 não apareceu em 90 s" }
+if (-not $ok) { Fail "janela/WebView2/banco não apareceram em 90 s" }
 if (-not (Select-String -Path (LogFile).FullName -Pattern "iniciando LawCRM" -Quiet)) { Fail "log sem 'iniciando LawCRM'" }
 if (-not (Test-Path (Join-Path $DataDir "lawcrm.sqlite3"))) { Fail "banco não foi criado em $DataDir" }
 Start-Sleep -Seconds 5

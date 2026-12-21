@@ -67,7 +67,7 @@ docker run -d --name "$NAME" --network none \
 
 LOGFILE() { ls "$DATA"/lawcrm/logs/lawcrm.*.log 2>/dev/null | head -1; }
 for _ in $(seq 60); do
-  if docker exec "$NAME" pgrep -f WebKitWebProcess >/dev/null 2>&1 && [ -n "$(LOGFILE)" ]; then break; fi
+  if docker exec "$NAME" pgrep -f WebKitWebProcess >/dev/null 2>&1 && [ -n "$(LOGFILE)" ] && [ -f "$DATA/lawcrm/lawcrm.sqlite3" ]; then break; fi
   [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = true ] || fail "o app terminou sozinho"
   sleep 1
 done
