@@ -21,6 +21,72 @@ impl TxStatus {
     pub fn is_settled(self) -> bool {
         !matches!(self, TxStatus::Previsto)
     }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "Previsto" => Some(Self::Previsto),
+            "Pago" => Some(Self::Pago),
+            "Recebido" => Some(Self::Recebido),
+            _ => None,
+        }
+    }
+
+    /// Status "realizado" coerente com a direção: entrada → Recebido, saída → Pago.
+    pub fn settled_for(d: Direction) -> Self {
+        match d {
+            Direction::In => Self::Recebido,
+            Direction::Out => Self::Pago,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Previsto => "Previsto",
+            Self::Pago => "Pago",
+            Self::Recebido => "Recebido",
+        }
+    }
+}
+
+impl Direction {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "in" => Some(Self::In),
+            "out" => Some(Self::Out),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::In => "in",
+            Self::Out => "out",
+        }
+    }
+}
+
+/// Recebido só vale para entradas e Pago só para saídas.
+pub fn status_fits(direction: Direction, status: TxStatus) -> bool {
+    !matches!(
+        (direction, status),
+        (Direction::In, TxStatus::Pago) | (Direction::Out, TxStatus::Recebido)
+    )
+}
+
+/// Primeiro e último dia do mês em ISO (`YYYY-MM-DD`). `None` para mês inválido.
+pub fn month_bounds(year: i32, month: u32) -> Option<(String, String)> {
+    use chrono::NaiveDate;
+    let first = NaiveDate::from_ymd_opt(year, month, 1)?;
+    let next = if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)?
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1)?
+    };
+    let last = next.pred_opt()?;
+    Some((
+        first.format("%Y-%m-%d").to_string(),
+        last.format("%Y-%m-%d").to_string(),
+    ))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -90,6 +156,30 @@ mod tests {
         assert_eq!(b.expense_settled, 120_000);
         assert_eq!(b.current, 480_000);
         assert_eq!(b.projected, 480_000 + 300_000 - 45_050);
+    }
+
+    #[test]
+    fn status_and_direction_rules() {
+        assert!(status_fits(Direction::In, TxStatus::Recebido));
+        assert!(status_fits(Direction::Out, TxStatus::Previsto));
+        assert!(!status_fits(Direction::In, TxStatus::Pago));
+        assert!(!status_fits(Direction::Out, TxStatus::Recebido));
+        assert_eq!(TxStatus::settled_for(Direction::Out), TxStatus::Pago);
+        assert_eq!(TxStatus::parse("Recebido"), Some(TxStatus::Recebido));
+        assert_eq!(Direction::parse("x"), None);
+    }
+
+    #[test]
+    fn month_ranges() {
+        assert_eq!(
+            month_bounds(2024, 2),
+            Some(("2024-02-01".into(), "2024-02-29".into()))
+        );
+        assert_eq!(
+            month_bounds(2026, 12),
+            Some(("2026-12-01".into(), "2026-12-31".into()))
+        );
+        assert_eq!(month_bounds(2026, 13), None);
     }
 
     #[test]

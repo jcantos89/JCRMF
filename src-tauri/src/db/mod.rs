@@ -3,6 +3,7 @@
 
 pub mod cases;
 pub mod clients;
+pub mod finance;
 pub mod lawyers;
 pub mod migrations;
 pub mod search;

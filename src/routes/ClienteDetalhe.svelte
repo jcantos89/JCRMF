@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, errorMessage, type ClientDetail, type Task } from "../lib/api";
+  import { api, errorMessage, type ClientDetail, type Task, type Transaction } from "../lib/api";
   import TaskForm from "../lib/components/TaskForm.svelte";
   import TaskItem from "../lib/components/TaskItem.svelte";
+  import TransactionForm from "../lib/components/TransactionForm.svelte";
   import Badge from "../lib/components/Badge.svelte";
   import CaseForm from "../lib/components/CaseForm.svelte";
   import ClientForm from "../lib/components/ClientForm.svelte";
@@ -25,6 +26,17 @@
   let editOpen = $state(false);
   type Tab = "processos" | "tarefas" | "financeiro";
   let tab = $state<Tab>("processos");
+  let txOpen = $state(false);
+  let txEditing = $state<Transaction | null>(null);
+
+  async function openTx(txId: number | null) {
+    try {
+      txEditing = txId ? await api.finance.get(txId) : null;
+      txOpen = true;
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
 
   async function load() {
     try {
@@ -230,6 +242,9 @@
           </ul>
         {/if}
       {:else}
+        <div class="tabbar">
+          <button class="ghost" onclick={() => openTx(null)}>+ Novo lançamento para este cliente</button>
+        </div>
         {#if data.transactions.length === 0}
           <p class="muted empty">Nenhum lançamento financeiro vinculado.</p>
         {:else}
@@ -237,10 +252,10 @@
             {#each data.transactions as x (x.id)}
               <li>
                 <div class="date muted">{formatDate(x.date)}</div>
-                <div class="grow">
+                <button class="grow txlink" onclick={() => openTx(x.id)}>
                   <div>{x.description ?? x.category}</div>
                   <div class="sub muted">{x.category}</div>
-                </div>
+                </button>
                 <Badge label={x.status} />
                 <strong class={["amount", x.direction === "in" ? "pos" : "neg"]}>
                   {x.direction === "in" ? "+" : "−"} {formatBRL(x.amount_cents)}
@@ -256,6 +271,7 @@
 
 <ClientForm bind:open={editOpen} client={data?.client ?? null} onsaved={() => load()} />
 <TaskForm bind:open={taskEditOpen} task={taskEditing} />
+<TransactionForm bind:open={txOpen} tx={txEditing} preset={c ? { client_id: c.id, client_name: c.name } : null} />
 <CaseForm bind:open={caseOpen} presetClient={c ? { id: c.id, name: c.name } : null}
   onsaved={(k) => router.go("processos", k.id)} />
 <ClientForm bind:open={newOpen} onsaved={(nc) => router.go("clientes", nc.id)} />
@@ -295,4 +311,6 @@
   .case-link { color: inherit; text-decoration: none; }
   .case-link:hover .mono { color: var(--accent); }
   @media (max-width: 1050px) { .top { grid-template-columns: 1fr; } }
+  .txlink { border: none; background: none; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; display: block; }
+  .txlink:hover { background: none; color: var(--accent); }
 </style>

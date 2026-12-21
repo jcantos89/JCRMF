@@ -7,7 +7,7 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 4 (Tarefas)** concluída — lista por prazo e quadro (kanban), tarefa rápida de qualquer tela.
+> Status: **Fase 5 (Financeiro)** concluída — contas com saldo, lançamentos com baixa em um toque, categorias e resultado por cliente/processo.
 > Veja [Roadmap](#roadmap).
 
 ---
@@ -123,6 +123,8 @@ O instalador sai em `src-tauri\target\release\bundle\nsis\`.
 | `/`               | Focar a busca da lista                 |
 | `H` (campo de data) | Preenche a data de hoje              |
 | `↑` `↓` / `Espaço` / `Enter` | Lista de tarefas: navegar / concluir / abrir |
+| `↑` `↓` / `Espaço` / `Enter` | Lançamentos: navegar / dar baixa (recebido/pago) / abrir |
+| `[` `]`           | Financeiro: período anterior / próximo |
 | `←` `→` (cartão no quadro) | Muda o status da tarefa          |
 | `Esc`             | Fecha painel/paleta/diálogo            |
 
@@ -147,13 +149,18 @@ erros chegam ao frontend como `{ code, message }` com mensagem em pt-BR.
 
 CNPJ alfanumérico (Receita Federal, vigente desde julho/2026) já é aceito na validação.
 
+Financeiro: cada lançamento é **Previsto** ou realizado (**Recebido** para receitas, **Pago** para despesas).
+O saldo atual da conta considera só os realizados; o projetado inclui os previstos. Previstos com data passada
+aparecem como em atraso. A categoria **Honorários** é do sistema (alimenta o indicador de honorários) e não pode
+ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos existentes.
+
 ## Roadmap
 
 1. ✅ Fundação
 2. ✅ Clientes (CRUD, máscara/validação CPF/CNPJ, ficha do cliente, dados de exemplo)
 3. ✅ Processos (máscara e DV do CNJ, status, andamentos em linha do tempo)
 4. ✅ Tarefas (lista por prazo e quadro, hoje/atrasadas, criação rápida vinculada à tela)
-5. Financeiro (contas, lançamentos, categorias, resumo mensal, resultado por cliente/processo)
+5. ✅ Financeiro (contas e saldos, lançamentos previstos/realizados, categorias, resumo do período, resultado por cliente/processo)
 6. Dashboard
 7. Configurações (logo, backup .zip, abrir pasta de dados, dados demo)
 8. Empacotamento e release (AppImage + NSIS, CI)

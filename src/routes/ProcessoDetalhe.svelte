@@ -3,6 +3,7 @@
   import { api, errorMessage, type CaseDetail, type Task } from "../lib/api";
   import TaskForm from "../lib/components/TaskForm.svelte";
   import TaskItem from "../lib/components/TaskItem.svelte";
+  import TransactionForm from "../lib/components/TransactionForm.svelte";
   import Badge from "../lib/components/Badge.svelte";
   import CaseForm from "../lib/components/CaseForm.svelte";
   import EventTimeline from "../lib/components/EventTimeline.svelte";
@@ -24,6 +25,7 @@
   let notFound = $state(false);
   let editOpen = $state(false);
   let newOpen = $state(false);
+  let txOpen = $state(false);
   let composer = $state<HTMLTextAreaElement>();
 
   async function load() {
@@ -166,7 +168,8 @@
         </section>
 
         <section class="card">
-          <h2 class="sec">Financeiro do processo</h2>
+          <h2 class="sec">Financeiro do processo
+            <button class="ghost add" onclick={() => (txOpen = true)}>+ Lançamento</button></h2>
           <div class="fin">
             <div><span class="muted">Recebido</span><strong>{formatBRL(data.finance.received)}</strong></div>
             <div><span class="muted">A receber</span><strong>{formatBRL(data.finance.to_receive)}</strong></div>
@@ -197,6 +200,9 @@
 </div>
 
 <TaskForm bind:open={taskEditOpen} task={taskEditing} />
+<TransactionForm bind:open={txOpen} preset={k ? {
+  case_id: k.id, case_label: k.number ? maskCNJ(k.number) : "Processo sem número", client_id: k.client_id, client_name: k.client_name,
+} : null} />
 <CaseForm bind:open={editOpen} kase={k ?? null} onsaved={() => load()} />
 <CaseForm bind:open={newOpen} onsaved={(c) => router.go("processos", c.id)} />
 

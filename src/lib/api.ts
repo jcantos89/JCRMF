@@ -223,6 +223,114 @@ export interface TaskFilter {
   include_done?: boolean;
 }
 
+// ---------------------------------------------------------------- financeiro
+export type Direction = "in" | "out";
+
+export interface Balance {
+  current: number;
+  projected: number;
+  income_settled: number;
+  expense_settled: number;
+  income_pending: number;
+  expense_pending: number;
+}
+
+export interface Account {
+  id: number;
+  name: string;
+  kind: "cash" | "bank";
+  opening_balance: number;
+  archived: boolean;
+  balance: Balance;
+  tx_count: number;
+}
+
+export type AccountInput = Pick<Account, "name" | "kind" | "opening_balance">;
+
+export interface Category {
+  id: number;
+  name: string;
+  direction: Direction;
+  usage: number;
+}
+
+export type CategoryInput = Pick<Category, "name" | "direction">;
+
+export interface Transaction {
+  id: number;
+  account_id: number;
+  account_name: string;
+  direction: Direction;
+  amount_cents: number;
+  category: string;
+  description: string | null;
+  date: string;
+  case_id: number | null;
+  case_number: string | null;
+  client_id: number | null;
+  client_name: string | null;
+  status: string;
+  payment_method: string | null;
+  created_at: string;
+}
+
+export type TransactionInput = Pick<
+  Transaction,
+  "account_id" | "direction" | "amount_cents" | "category" | "description" | "date" | "case_id" | "client_id" | "status" | "payment_method"
+>;
+
+export interface TransactionFilter {
+  date_from?: string | null;
+  date_to?: string | null;
+  account_id?: number | null;
+  category?: string | null;
+  direction?: Direction | null;
+  /** "Previsto" | "Realizado" */
+  status?: string | null;
+  client_id?: number | null;
+  case_id?: number | null;
+  query?: string | null;
+}
+
+export interface Totals {
+  income: number;
+  expense: number;
+  net: number;
+  count: number;
+}
+
+export interface Ledger {
+  items: Transaction[];
+  totals: Totals;
+}
+
+export interface Summary {
+  income: number;
+  expense: number;
+  balance: number;
+  income_pending: number;
+  expense_pending: number;
+  income_overdue: number;
+  expense_overdue: number;
+  fees: number;
+}
+
+export interface PnlRow {
+  id: number;
+  label: string;
+  sublabel: string | null;
+  received: number;
+  paid: number;
+  to_receive: number;
+  to_pay: number;
+  result: number;
+}
+
+export interface PnlFilter {
+  date_from?: string | null;
+  date_to?: string | null;
+}
+
 export interface SeedReport {
   lawyers: number;
   clients: number;
@@ -264,6 +372,25 @@ export const api = {
     update: (id: number, input: TaskInput) => call<Task>("tasks_update", { id, input }),
     setStatus: (id: number, status: string) => call<Task>("tasks_set_status", { id, status }),
     remove: (id: number) => call<void>("tasks_delete", { id }),
+  },
+  finance: {
+    accounts: (includeArchived = false) => call<Account[]>("accounts_list", { includeArchived }),
+    createAccount: (input: AccountInput) => call<Account>("accounts_create", { input }),
+    updateAccount: (id: number, input: AccountInput) => call<Account>("accounts_update", { id, input }),
+    setAccountArchived: (id: number, archived: boolean) => call<Account>("accounts_set_archived", { id, archived }),
+    removeAccount: (id: number) => call<void>("accounts_delete", { id }),
+    categories: () => call<Category[]>("categories_list"),
+    createCategory: (input: CategoryInput) => call<Category>("categories_create", { input }),
+    updateCategory: (id: number, input: CategoryInput) => call<Category>("categories_update", { id, input }),
+    removeCategory: (id: number) => call<void>("categories_delete", { id }),
+    ledger: (filter: TransactionFilter) => call<Ledger>("transactions_list", { filter }),
+    get: (id: number) => call<Transaction>("transactions_get", { id }),
+    create: (input: TransactionInput) => call<Transaction>("transactions_create", { input }),
+    update: (id: number, input: TransactionInput) => call<Transaction>("transactions_update", { id, input }),
+    setSettled: (id: number, settled: boolean) => call<Transaction>("transactions_set_settled", { id, settled }),
+    remove: (id: number) => call<void>("transactions_delete", { id }),
+    summary: (filter: PnlFilter) => call<Summary>("finance_summary", { filter }),
+    pnl: (by: "client" | "case", filter: PnlFilter) => call<PnlRow[]>("finance_pnl", { by, filter }),
   },
   lawyers: {
     list: () => call<Lawyer[]>("lawyers_list"),

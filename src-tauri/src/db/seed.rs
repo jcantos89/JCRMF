@@ -342,7 +342,7 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
     let txs: [SeedTx; 24] = [
         (true, "in", 500_000, "Honorários", "Honorários iniciais", -60, "Recebido", Some(0), Some(0)),
         (true, "in", 350_000, "Honorários", "Parcela 1/3", -40, "Recebido", Some(2), Some(1)),
-        (true, "in", 350_000, "Honorários", "Parcela 2/3", -10, "Recebido", Some(2), Some(1)),
+        (true, "in", 350_000, "Honorários", "Parcela 2/3", -10, "Previsto", Some(2), Some(1)),
         (true, "in", 350_000, "Honorários", "Parcela 3/3", 20, "Previsto", Some(2), Some(1)),
         (true, "in", 800_000, "Honorários", "Honorários contratuais", -25, "Recebido", Some(8), Some(7)),
         (true, "in", 1_200_000, "Honorários", "Êxito parcial", 15, "Previsto", Some(10), Some(8)),
@@ -432,7 +432,10 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(mismatched, 0, "tarefa de processo deve ter o cliente do processo");
+        assert_eq!(
+            mismatched, 0,
+            "tarefa de processo deve ter o cliente do processo"
+        );
 
         // segunda vez é recusada
         assert!(seed_demo(&mut c).is_err());
