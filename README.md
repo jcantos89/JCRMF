@@ -1,0 +1,153 @@
+# LawCRM
+
+CRM + Financeiro + Tarefas para pequenos escritórios de advocacia (1–20 advogados).
+App desktop **local-first**: todos os dados ficam no seu computador. Sem nuvem, sem login, sem telemetria,
+sem chamadas de rede em tempo de execução.
+
+- **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
+- **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
+
+> Status: **Fase 1 (Fundação)** — app shell, banco e migrações, atalhos, configurações.
+> Veja [Roadmap](#roadmap).
+
+---
+
+## Rodar no Arch Linux
+
+1. Baixe `lawcrm-<versão>-linux-x86_64.AppImage` na página de Releases.
+2. Torne executável e rode:
+   ```bash
+   chmod +x lawcrm-*-linux-x86_64.AppImage
+   ```
+   ```bash
+   ./lawcrm-*-linux-x86_64.AppImage
+   ```
+3. Se faltar o WebKitGTK (raro no Arch — já vem com a maioria dos desktops):
+   ```bash
+   sudo pacman -S webkit2gtk-4.1
+   ```
+4. (Opcional, só se um ícone de bandeja for adicionado no futuro):
+   ```bash
+   sudo pacman -S libappindicator-gtk3
+   ```
+
+Funciona também em Manjaro, EndeavourOS e CachyOS (mesmos pacotes).
+
+### Limitação importante: WebKitGTK do sistema
+
+O AppImage **não** embute o WebKitGTK — isso não é viável (é enorme e depende de GPU/GStreamer do sistema).
+Ele usa o `webkit2gtk-4.1` instalado no host, presente por padrão em:
+Arch e derivados, Ubuntu 22.04+, Debian 12+, Fedora 38+.
+Distribuições mais antigas que só têm `webkit2gtk-4.0` **não** são suportadas.
+
+## Rodar no Windows
+
+Baixe e execute `lawcrm-<versão>-windows-x86_64-setup.exe`. A instalação é por usuário (não pede administrador).
+Requer o **WebView2 Runtime** (já incluso no Windows 10 atualizado e no Windows 11; o instalador baixa se faltar).
+
+## Onde ficam os dados
+
+| SO      | Pasta                                         |
+|---------|-----------------------------------------------|
+| Linux   | `~/.local/share/lawcrm/` (ou `$XDG_DATA_HOME/lawcrm/`) |
+| Windows | `%APPDATA%\seuescritorio\LawCRM\data\`        |
+
+Conteúdo: `lawcrm.sqlite3` (banco), `logs/` (rotação diária, 14 arquivos, sem dados pessoais), `backups/`.
+
+---
+
+## Compilar a partir do código
+
+Pré-requisitos comuns: **Rust stable** (via rustup), **Node.js 20+** e o CLI do Tauri:
+
+```bash
+cargo install tauri-cli --version "^2" --locked
+```
+
+### Arch Linux
+
+```bash
+sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg
+```
+```bash
+make dev           # modo desenvolvimento (hot reload)
+```
+```bash
+make build-linux   # = cargo tauri build --bundles appimage
+```
+
+O AppImage sai em `src-tauri/target/release/bundle/appimage/`.
+
+### Ubuntu/Debian (equivalente, usado no CI)
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev patchelf build-essential
+```
+
+### Windows
+
+1. **Visual Studio Build Tools** com a carga "Desenvolvimento para desktop com C++" (toolchain **MSVC**).
+2. Rust com o target MSVC (padrão do rustup no Windows: `stable-x86_64-pc-windows-msvc`).
+3. Node.js 20+.
+4. WebView2 Runtime (já presente no Windows 10/11 atualizado).
+
+```powershell
+make build-windows   # ou: cargo tauri build --bundles nsis
+```
+
+O instalador sai em `src-tauri\target\release\bundle\nsis\`.
+
+### Comandos úteis
+
+| Comando              | O que faz                                          |
+|----------------------|----------------------------------------------------|
+| `make dev`           | `cargo tauri dev`                                  |
+| `make build-linux`   | AppImage                                           |
+| `make build-windows` | Instalador NSIS (rodar no Windows)                 |
+| `make test`          | `cargo test` + `vitest`                            |
+| `make check`         | `svelte-check`, `clippy -D warnings`, `cargo fmt --check` |
+| `make icons`         | Regenera ícones a partir de `app-icon.png`         |
+
+---
+
+## Atalhos de teclado
+
+| Atalho            | Ação                                   |
+|-------------------|----------------------------------------|
+| `Ctrl+K`          | Paleta de comandos / busca global      |
+| `Ctrl+N`          | Novo registro na seção atual           |
+| `Ctrl+Shift+T`    | Nova tarefa rápida (de qualquer tela)  |
+| `Alt+1` … `Alt+6` | Dashboard, Clientes, Processos, Tarefas, Financeiro, Configurações |
+| `Esc`             | Fecha painel/paleta                    |
+
+## Arquitetura
+
+```
+src/                     Frontend (Svelte 5 + TS)
+  lib/api.ts             Único ponto de chamada ao backend (invoke)
+  lib/format.ts          BRL, datas pt-BR
+  lib/documents.ts       CPF/CNPJ/CNJ/CEP: máscaras e validação
+  lib/components/        Shell, paleta, painel lateral, toasts
+  routes/                Uma tela por seção
+src-tauri/
+  migrations/            SQL versionado (aplicado na inicialização)
+  src/commands/          Comandos Tauri por domínio (finos)
+  src/db/                Repositórios — todo SQL vive aqui
+  src/domain/            Regras puras: dinheiro, CPF/CNPJ, CNJ, saldos
+```
+
+Convenções: dinheiro sempre em centavos (`i64`); datas como texto ISO na fronteira e exibidas em `DD/MM/AAAA`;
+erros chegam ao frontend como `{ code, message }` com mensagem em pt-BR.
+
+CNPJ alfanumérico (Receita Federal, vigente desde julho/2026) já é aceito na validação.
+
+## Roadmap
+
+1. ✅ Fundação
+2. Clientes (CRUD, máscara/validação CPF/CNPJ, ficha do cliente)
+3. Processos (máscara CNJ, status, andamentos)
+4. Tarefas (lista/kanban, hoje/atrasadas, criação rápida)
+5. Financeiro (contas, lançamentos, categorias, resumo mensal, resultado por cliente/processo)
+6. Dashboard
+7. Configurações (logo, backup .zip, abrir pasta de dados, dados demo)
+8. Empacotamento e release (AppImage + NSIS, CI)

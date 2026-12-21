@@ -1,0 +1,70 @@
+//! LawCRM — núcleo Rust (Tauri v2).
+
+pub mod commands;
+pub mod db;
+pub mod domain;
+pub mod error;
+pub mod logging;
+pub mod paths;
+
+use tauri::{Manager, RunEvent};
+
+use crate::db::Db;
+use crate::paths::AppPaths;
+
+/// Estado compartilhado entre comandos.
+pub struct AppState {
+    pub db: Db,
+    pub paths: AppPaths,
+}
+
+pub fn run() {
+    // Caminhos + log antes de tudo, para registrar falhas de inicialização.
+    let paths = match AppPaths::resolve().and_then(|p| p.ensure().map(|_| p)) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("LawCRM: {e}");
+            std::process::exit(1);
+        }
+    };
+    let log_guard = logging::init(&paths.logs_dir);
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "iniciando LawCRM");
+
+    let db = match Db::open(&paths.db_file) {
+        Ok(db) => db,
+        Err(e) => {
+            tracing::error!(error = ?e, "falha ao abrir banco de dados");
+            eprintln!("LawCRM: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    let app = tauri::Builder::default()
+        .manage(AppState { db, paths })
+        .invoke_handler(tauri::generate_handler![
+            commands::app::app_info,
+            commands::settings::settings_get,
+            commands::settings::settings_set,
+            commands::search::global_search,
+        ])
+        .build(tauri::generate_context!());
+
+    let app = match app {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::error!(error = %e, "falha ao criar a janela");
+            std::process::exit(1);
+        }
+    };
+
+    // Encerramento limpo: checkpoint do WAL e flush do log.
+    // Ao fechar a única janela o Tauri sai do loop; nenhum processo fica órfão.
+    let mut log_guard = log_guard;
+    app.run(move |handle, event| {
+        if let RunEvent::Exit = event {
+            tracing::info!("encerrando LawCRM");
+            handle.state::<AppState>().db.checkpoint();
+            drop(log_guard.take());
+        }
+    });
+}
