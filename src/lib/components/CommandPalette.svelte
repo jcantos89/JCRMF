@@ -43,7 +43,7 @@
       label: a.label,
       icon: "plus",
       run: () => {
-        router.go(a.section);
+        if (router.section !== a.section) router.go(a.section);
         ui.requestNew(a.section);
       },
     })),

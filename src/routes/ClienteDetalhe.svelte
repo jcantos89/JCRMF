@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, errorMessage, type ClientDetail } from "../lib/api";
   import Badge from "../lib/components/Badge.svelte";
+  import CaseForm from "../lib/components/CaseForm.svelte";
   import ClientForm from "../lib/components/ClientForm.svelte";
   import Icon from "../lib/components/Icon.svelte";
   import { confirmDestructive } from "../lib/confirm.svelte";
@@ -37,6 +38,7 @@
 
   // Ctrl+N → novo cliente (consistente em todo o app); Ctrl+E → editar este.
   let newOpen = $state(false);
+  let caseOpen = $state(false);
   $effect(() => {
     const r = ui.newRequest;
     if (r && r.section === "clientes") {
@@ -169,16 +171,19 @@
 
     <div class="card list" role="tabpanel" id="tabpanel" aria-labelledby={`tab-${tab}`}>
       {#if tab === "processos"}
+        <div class="tabbar">
+          <button class="ghost" onclick={() => (caseOpen = true)}>+ Novo processo para este cliente</button>
+        </div>
         {#if data.cases.length === 0}
-          <p class="muted empty">Nenhum processo para este cliente. Processos chegam na Fase 3.</p>
+          <p class="muted empty">Nenhum processo para este cliente.</p>
         {:else}
           <ul>
             {#each data.cases as k (k.id)}
               <li>
-                <div class="grow">
+                <a class="grow case-link" href={`#/processos/${k.id}`}>
                   <div class="mono">{k.number ? maskCNJ(k.number) : "Sem número"}</div>
-                  <div class="sub muted">{k.area} · {k.court ?? "—"}{k.opposing_party ? ` · x ${k.opposing_party}` : ""}</div>
-                </div>
+                  <div class="sub muted">{k.area} · {k.court ?? "—"}{k.opposing_party ? ` · × ${k.opposing_party}` : ""}</div>
+                </a>
                 <Badge label={k.status} />
               </li>
             {/each}
@@ -234,6 +239,8 @@
 </div>
 
 <ClientForm bind:open={editOpen} client={data?.client ?? null} onsaved={() => load()} />
+<CaseForm bind:open={caseOpen} presetClient={c ? { id: c.id, name: c.name } : null}
+  onsaved={(k) => router.go("processos", k.id)} />
 <ClientForm bind:open={newOpen} onsaved={(nc) => router.go("clientes", nc.id)} />
 
 <style>
@@ -270,5 +277,8 @@
   .overdue { color: var(--danger); font-weight: 600; }
   .today { color: var(--warning); font-weight: 600; }
   .empty { padding: 1.25rem; margin: 0; }
+  .tabbar { display: flex; justify-content: flex-end; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border); }
+  .case-link { color: inherit; text-decoration: none; }
+  .case-link:hover .mono { color: var(--accent); }
   @media (max-width: 1050px) { .top { grid-template-columns: 1fr; } }
 </style>

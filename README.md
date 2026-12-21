@@ -7,7 +7,7 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 2 (Clientes)** concluída — cadastro com CPF/CNPJ validado, ficha do cliente, dados de exemplo.
+> Status: **Fase 3 (Processos)** concluída — processos com número CNJ validado, andamentos em linha do tempo.
 > Veja [Roadmap](#roadmap).
 
 ---
@@ -121,6 +121,7 @@ O instalador sai em `src-tauri\target\release\bundle\nsis\`.
 | `Ctrl+E`          | Editar o registro aberto (ficha)       |
 | `Ctrl+Enter` / `Ctrl+S` | Salvar o formulário do painel    |
 | `/`               | Focar a busca da lista                 |
+| `H` (campo de data) | Preenche a data de hoje              |
 | `Esc`             | Fecha painel/paleta/diálogo            |
 
 ## Arquitetura
@@ -148,7 +149,7 @@ CNPJ alfanumérico (Receita Federal, vigente desde julho/2026) já é aceito na 
 
 1. ✅ Fundação
 2. ✅ Clientes (CRUD, máscara/validação CPF/CNPJ, ficha do cliente, dados de exemplo)
-3. Processos (máscara CNJ, status, andamentos)
+3. ✅ Processos (máscara e DV do CNJ, status, andamentos em linha do tempo)
 4. Tarefas (lista/kanban, hoje/atrasadas, criação rápida)
 5. Financeiro (contas, lançamentos, categorias, resumo mensal, resultado por cliente/processo)
 6. Dashboard

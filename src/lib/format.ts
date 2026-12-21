@@ -57,3 +57,43 @@ export function formatLongDate(d: Date = new Date()): string {
   const s = LONG_DATE.format(d);
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+
+/** Máscara progressiva DD/MM/AAAA. */
+export function maskDateBR(s: string): string {
+  const d = s.replace(/\D/g, "").slice(0, 8);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`;
+  return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
+}
+
+/** Dígitos digitados → centavos (para campo de valor estilo "caixa registradora"). */
+export function centsFromDigits(s: string): number | null {
+  const d = s.replace(/\D/g, "").replace(/^0+/, "").slice(0, 15);
+  return d ? Number(d) : null;
+}
+
+/** Centavos → "1.234,56" (sem "R$"), para dentro de campos de entrada. */
+export function formatAmountInput(cents: number | null | undefined): string {
+  if (cents == null) return "";
+  return formatBRL(cents).replace(/^-?R\$\s/, "");
+}
+
+/** Dias entre duas datas ISO (b − a). */
+export function daysBetween(a: string, b: string): number {
+  const [ya, ma, da] = a.slice(0, 10).split("-").map(Number);
+  const [yb, mb, db] = b.slice(0, 10).split("-").map(Number);
+  return Math.round((Date.UTC(yb, mb - 1, db) - Date.UTC(ya, ma - 1, da)) / 86_400_000);
+}
+
+/** "hoje", "ontem", "há 5 dias", "há 3 meses"… */
+export function relativeDays(iso: string, today: string = todayISO()): string {
+  const n = daysBetween(iso, today);
+  if (n === 0) return "hoje";
+  if (n === 1) return "ontem";
+  if (n === -1) return "amanhã";
+  if (n < 0) return `em ${-n} dias`;
+  if (n < 31) return `há ${n} dias`;
+  if (n < 365) return `há ${Math.floor(n / 30)} ${Math.floor(n / 30) === 1 ? "mês" : "meses"}`;
+  const y = Math.floor(n / 365);
+  return `há ${y} ${y === 1 ? "ano" : "anos"}`;
+}

@@ -1,7 +1,9 @@
 //! Camada de acesso a dados. Todo SQL vive aqui (repositórios por domínio).
 //! Os comandos Tauri nunca tocam o `Connection` diretamente.
 
+pub mod cases;
 pub mod clients;
+pub mod lawyers;
 pub mod migrations;
 pub mod search;
 pub mod seed;

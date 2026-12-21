@@ -1,8 +1,13 @@
 <script lang="ts">
-  import SectionScaffold from "../lib/components/SectionScaffold.svelte";
+  import { router } from "../lib/router.svelte";
+  import ProcessoDetalhe from "./ProcessoDetalhe.svelte";
+  import ProcessosLista from "./ProcessosLista.svelte";
+
+  let id = $derived(router.param && /^\d+$/.test(router.param) ? Number(router.param) : null);
 </script>
 
-<SectionScaffold section="processos" title="Processos" subtitle="Acompanhe processos, andamentos e prazos."
-  primary="Novo processo" icon="scale" phase={3}
-  emptyTitle="Nenhum processo cadastrado"
-  emptyText="Cadastre um processo com o número CNJ e acompanhe os andamentos em uma linha do tempo." />
+{#if id !== null}
+  <ProcessoDetalhe {id} />
+{:else}
+  <ProcessosLista />
+{/if}

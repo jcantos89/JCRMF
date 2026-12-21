@@ -434,7 +434,7 @@ pub fn detail(conn: &Connection, id: i64) -> AppResult<ClientDetail> {
     })
 }
 
-fn summarize(txs: &[TxSummary]) -> ClientFinance {
+pub(crate) fn summarize(txs: &[TxSummary]) -> ClientFinance {
     let mut f = ClientFinance::default();
     for t in txs {
         let settled = t.status != "Previsto";

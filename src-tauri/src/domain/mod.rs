@@ -4,4 +4,5 @@ pub mod address;
 pub mod cnj;
 pub mod documents;
 pub mod finance;
+pub mod legal;
 pub mod money;

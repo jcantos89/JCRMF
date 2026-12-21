@@ -24,7 +24,8 @@ export function handleGlobalKeydown(e: KeyboardEvent) {
     if (target === "tarefas") {
       ui.quickTaskOpen = true;
     } else {
-      router.go(target);
+      // Só navega se mudar de seção — numa ficha, o painel abre ali mesmo.
+      if (router.section !== target) router.go(target);
       ui.requestNew(target);
     }
     return;

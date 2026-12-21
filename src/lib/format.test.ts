@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { formatBRL, formatDate, parseBRL, parseDateBR, todayISO } from "./format";
+import {
+  centsFromDigits, daysBetween, formatAmountInput, formatBRL, formatDate, maskDateBR, parseBRL, parseDateBR,
+  relativeDays, todayISO,
+} from "./format";
 
 describe("formatBRL", () => {
   it("formata centavos em reais", () => {
@@ -40,5 +43,28 @@ describe("datas", () => {
   });
   it("hoje usa data local", () => {
     expect(todayISO(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+  });
+});
+
+describe("entradas", () => {
+  it("máscara de data", () => {
+    expect(maskDateBR("0")).toBe("0");
+    expect(maskDateBR("0703")).toBe("07/03");
+    expect(maskDateBR("07032024999")).toBe("07/03/2024");
+  });
+  it("valor por dígitos", () => {
+    expect(centsFromDigits("")).toBeNull();
+    expect(centsFromDigits("000")).toBeNull();
+    expect(centsFromDigits("1.234,56")).toBe(123456);
+    expect(formatAmountInput(123456)).toBe("1.234,56");
+    expect(formatAmountInput(null)).toBe("");
+  });
+  it("datas relativas", () => {
+    expect(daysBetween("2024-02-28", "2024-03-01")).toBe(2);
+    expect(relativeDays("2026-12-21", "2026-12-21")).toBe("hoje");
+    expect(relativeDays("2026-12-20", "2026-12-21")).toBe("ontem");
+    expect(relativeDays("2026-12-11", "2026-12-21")).toBe("há 10 dias");
+    expect(relativeDays("2026-06-21", "2026-12-21")).toBe("há 6 meses");
+    expect(relativeDays("2026-12-24", "2026-12-21")).toBe("em 3 dias");
   });
 });

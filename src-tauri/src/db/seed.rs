@@ -1,7 +1,7 @@
 //! Dados de demonstração (nomes fictícios, CPF/CNPJ e CNJ com DV válidos).
 //! Datas são relativas a hoje, para o dashboard sempre parecer "vivo".
 
-use chrono::{Duration, Local, NaiveDate};
+use chrono::{Datelike, Duration, Local, NaiveDate};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
@@ -236,28 +236,30 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
     }
     rep.clients = client_ids.len();
 
-    // ---- processos: (cliente idx, seq, ano, J, TR, origem, tribunal, área, status, parte contrária, valor, aberto há N dias)
+    // ---- processos: (cliente idx, seq, J, TR, origem, tribunal, área, status, parte contrária, valor, aberto há N dias)
     #[rustfmt::skip]
     let cases = [
-        (0, "1012345", "2025", "8", "26", "0100", "TJSP — 3ª Vara Cível do Foro Central", "Consumidor", "Ativo", "Banco Alfa S.A.", 4_500_000, 180),
-        (0, "1023456", "2024", "8", "26", "0002", "TJSP — 1ª Vara de Família", "Família", "Encerrado", "José Santos", 0, 600),
-        (1, "1000789", "2025", "5", "15", "0001", "TRT-15 — 1ª Vara do Trabalho de Campinas", "Trabalhista", "Ativo", "Mercado Bom Preço Ltda", 8_750_000, 150),
-        (2, "5001234", "2024", "4", "02", "5101", "TRF-2 — 5ª Vara Federal Previdenciária", "Previdenciário", "Ativo", "INSS", 6_300_000, 320),
-        (3, "1004567", "2025", "8", "13", "0024", "TJMG — 12ª Vara Cível de BH", "Cível", "Suspenso", "Imobiliária Central", 12_000_000, 260),
-        (4, "0001122", "2025", "8", "16", "0001", "TJPR — 2ª Vara Criminal de Curitiba", "Criminal", "Ativo", "Ministério Público do PR", 0, 90),
-        (5, "1007788", "2023", "8", "26", "0562", "TJSP — 4ª Vara Cível de Santos", "Cível", "Arquivado", "Auto Peças Litoral", 1_850_000, 900),
-        (6, "5009876", "2025", "8", "21", "0001", "TJRS — 7ª Vara de Família", "Família", "Ativo", "Marcos Rocha", 0, 60),
-        (7, "1011223", "2025", "8", "26", "0100", "TJSP — 2ª Vara Empresarial", "Empresarial", "Ativo", "Farinhas do Sul Ltda", 23_000_000, 120),
-        (7, "1002244", "2025", "5", "02", "0040", "TRT-2 — 40ª Vara do Trabalho de SP", "Trabalhista", "Ativo", "Ex-funcionário (reclamante)", 3_400_000, 45),
-        (8, "5003344", "2024", "4", "04", "7200", "TRF-4 — 2ª Vara Federal de Florianópolis", "Tributário", "Ativo", "União Federal (Fazenda Nacional)", 54_000_000, 400),
-        (9, "0705566", "2025", "8", "07", "0001", "TJDFT — 5ª Vara Cível de Brasília", "Cível", "Ativo", "Condomínio Solar", 9_800_000, 30),
+        (0, "1012345", "8", "26", "0100", "TJSP — 3ª Vara Cível do Foro Central", "Consumidor", "Ativo", "Banco Alfa S.A.", 4_500_000, 180),
+        (0, "1023456", "8", "26", "0002", "TJSP — 1ª Vara de Família", "Família", "Encerrado", "José Santos", 0, 600),
+        (1, "1000789", "5", "15", "0001", "TRT-15 — 1ª Vara do Trabalho de Campinas", "Trabalhista", "Ativo", "Mercado Bom Preço Ltda", 8_750_000, 150),
+        (2, "5001234", "4", "02", "5101", "TRF-2 — 5ª Vara Federal Previdenciária", "Previdenciário", "Ativo", "INSS", 6_300_000, 320),
+        (3, "1004567", "8", "13", "0024", "TJMG — 12ª Vara Cível de BH", "Cível", "Suspenso", "Imobiliária Central", 12_000_000, 260),
+        (4, "0001122", "8", "16", "0001", "TJPR — 2ª Vara Criminal de Curitiba", "Criminal", "Ativo", "Ministério Público do PR", 0, 90),
+        (5, "1007788", "8", "26", "0562", "TJSP — 4ª Vara Cível de Santos", "Cível", "Arquivado", "Auto Peças Litoral", 1_850_000, 900),
+        (6, "5009876", "8", "21", "0001", "TJRS — 7ª Vara de Família", "Família", "Ativo", "Marcos Rocha", 0, 60),
+        (7, "1011223", "8", "26", "0100", "TJSP — 2ª Vara Empresarial", "Empresarial", "Ativo", "Farinhas do Sul Ltda", 23_000_000, 120),
+        (7, "1002244", "5", "02", "0040", "TRT-2 — 40ª Vara do Trabalho de SP", "Trabalhista", "Ativo", "Ex-funcionário (reclamante)", 3_400_000, 45),
+        (8, "5003344", "4", "04", "7200", "TRF-4 — 2ª Vara Federal de Florianópolis", "Tributário", "Ativo", "União Federal (Fazenda Nacional)", 54_000_000, 400),
+        (9, "0705566", "8", "07", "0001", "TJDFT — 5ª Vara Cível de Brasília", "Cível", "Ativo", "Condomínio Solar", 9_800_000, 30),
     ];
     let mut case_ids = vec![];
-    for (i, (ci, seq, year, j, tr, origin, court, area, status, opp, value, ago)) in
+    for (i, (ci, seq, j, tr, origin, court, area, status, opp, value, ago)) in
         cases.iter().enumerate()
     {
         let ago = i64::from(*ago);
-        let dv = cnj::check_digits(seq, year, j, tr, origin);
+        // O ano do número CNJ é o ano da distribuição.
+        let year = (today - Duration::days(ago)).year().to_string();
+        let dv = cnj::check_digits(seq, &year, j, tr, origin);
         let number = format!("{seq}{dv}{year}{j}{tr}{origin}");
         let closed = matches!(*status, "Encerrado" | "Arquivado").then(|| d(today, -ago / 4));
         tx.execute(

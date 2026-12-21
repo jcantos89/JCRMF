@@ -116,6 +116,81 @@ export interface ClientDetail {
   finance: { received: number; paid: number; to_receive: number; to_pay: number; result: number };
 }
 
+// ---------------------------------------------------------------- processos
+export interface Lawyer {
+  id: number;
+  name: string;
+  oab: string | null;
+  email: string | null;
+  active: boolean;
+}
+
+export interface Case {
+  id: number;
+  client_id: number;
+  client_name: string;
+  number: string | null;
+  court: string | null;
+  area: string;
+  status: string;
+  opposing_party: string | null;
+  value_claim: number | null;
+  opened_at: string | null;
+  closed_at: string | null;
+  notes: string | null;
+  lawyer_id: number | null;
+  lawyer_name: string | null;
+}
+
+export type CaseInput = Omit<Case, "id" | "client_name" | "lawyer_name">;
+
+export interface CaseFilter {
+  query?: string;
+  status?: string | null;
+  area?: string | null;
+  lawyer_id?: number | null;
+  client_id?: number | null;
+}
+
+export interface CaseListItem {
+  id: number;
+  number: string | null;
+  client_id: number;
+  client_name: string;
+  area: string;
+  status: string;
+  court: string | null;
+  opposing_party: string | null;
+  value_claim: number | null;
+  opened_at: string | null;
+  lawyer_name: string | null;
+  last_event_date: string | null;
+  open_tasks: number;
+}
+
+export interface CaseEvent {
+  id: number;
+  case_id: number;
+  date: string;
+  kind: string;
+  description: string;
+  created_at: string;
+}
+
+export interface EventInput {
+  date: string;
+  kind: string;
+  description: string;
+}
+
+export interface CaseDetail {
+  case: Case;
+  events: CaseEvent[];
+  tasks: TaskSummary[];
+  transactions: TxSummary[];
+  finance: ClientDetail["finance"];
+}
+
 export interface SeedReport {
   lawyers: number;
   clients: number;
@@ -139,6 +214,20 @@ export const api = {
     update: (id: number, input: ClientInput) => call<Client>("clients_update", { id, input }),
     setArchived: (id: number, archived: boolean) => call<Client>("clients_set_archived", { id, archived }),
     remove: (id: number) => call<void>("clients_delete", { id }),
+  },
+  cases: {
+    list: (filter: CaseFilter) => call<CaseListItem[]>("cases_list", { filter }),
+    detail: (id: number) => call<CaseDetail>("cases_detail", { id }),
+    create: (input: CaseInput) => call<Case>("cases_create", { input }),
+    update: (id: number, input: CaseInput) => call<Case>("cases_update", { id, input }),
+    setStatus: (id: number, status: string) => call<Case>("cases_set_status", { id, status }),
+    remove: (id: number) => call<void>("cases_delete", { id }),
+    addEvent: (caseId: number, input: EventInput) => call<CaseEvent>("case_events_add", { caseId, input }),
+    updateEvent: (id: number, input: EventInput) => call<CaseEvent>("case_events_update", { id, input }),
+    removeEvent: (id: number) => call<void>("case_events_delete", { id }),
+  },
+  lawyers: {
+    list: () => call<Lawyer[]>("lawyers_list"),
   },
   dev: {
     seed: () => call<SeedReport>("seed_demo"),
