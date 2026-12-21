@@ -7,11 +7,10 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 11 (Financeiro)** concluída, rumo à versão 0.1.1 — contratos à vista ou parcelados com
-> recebíveis futuros, aviso de cobrança na véspera, NFS-e e exportação para o contador (XML e Carnê-Leão Web).
-> Antes: lembretes de tarefas e modo bandeja (Fase 10); qualificação de clientes e advogados, processos
-> extrajudiciais e exportar/importar todos os dados (Fase 9).
-> Veja [Roadmap](#roadmap).
+> Status: **versão 0.1.1** — qualificação de clientes e advogados, processos extrajudiciais, lembretes de
+> tarefas com notificação e bandeja, contratos parcelados com aviso de cobrança, NFS-e, exportação para o
+> contador (XML e Carnê-Leão Web) e transferência de todos os dados entre computadores.
+> Novidades em [CHANGELOG.md](CHANGELOG.md); veja também o [Roadmap](#roadmap).
 
 ---
 
@@ -226,14 +225,17 @@ O instalador sai em `src-tauri\target\release\bundle\nsis\`.
 - **`ci.yml`** (todo push e PR): tipos e testes do frontend, `cargo fmt`, `clippy -D warnings`, testes Rust,
   versões alinhadas; depois **`build.yml`** gera o AppImage e o instalador NSIS, roda os testes Rust também no
   Windows e os testes de fumaça dos dois sistemas. Os instaladores ficam nos *artifacts* do run.
-- **`release.yml`** (tags `v*`): confere que a tag é igual à versão do app, roda o mesmo `build.yml` e cria um
-  **rascunho de release** com os dois instaladores e o `SHA256SUMS.txt`. Revise e publique pelo GitHub.
+- **`release.yml`** (tags `v*`): confere que a tag é igual à versão do app e que o `CHANGELOG.md` tem a seção
+  da versão, roda o mesmo `build.yml` e cria um **rascunho de release** com os dois instaladores, o
+  `SHA256SUMS.txt` e as notas tiradas do [CHANGELOG](CHANGELOG.md). Revise e publique pelo GitHub.
 
 Para lançar a versão 0.2.0:
 
 ```bash
 make version V=0.2.0   # atualiza package.json, Cargo.toml, Cargo.lock e tauri.conf.json
 ```
+
+Escreva a seção `## [0.2.0]` no `CHANGELOG.md` (confira com `scripts/release-notes.sh 0.2.0`) e então:
 ```bash
 git commit -am "Versão 0.2.0" && git tag v0.2.0 && git push && git push origin v0.2.0
 ```
@@ -319,4 +321,4 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 9. ✅ Cadastros e qualificação (qualificação de clientes e advogados, advogados em Configurações, processos extrajudiciais e novas áreas, exportar/importar todos os dados)
 10. ✅ Lembretes de tarefas (hora do prazo, antecedência de 5 min a 1 semana, notificação do sistema que abre a tarefa) e modo bandeja (instância única, Sair/Ctrl+Q/--quit, encerramento limpo no SIGTERM)
 11. ✅ Financeiro: contratos à vista/parcelados com recebíveis futuros, aviso de cobrança na véspera, NFS-e, exportação XML e CSV do Carnê-Leão Web
-12. ⏳ Versão 0.1.1
+12. ✅ Versão 0.1.1 — **v0.1.1**

@@ -1,5 +1,6 @@
 # Publica um rascunho de release com o AppImage e o instalador do Windows.
-# Para lançar: alinhe a versão (make version V=x.y.z), faça commit, crie a tag vX.Y.Z e envie a tag.
+# Para lançar: alinhe a versão (make version V=x.y.z), escreva a seção da versão no CHANGELOG.md,
+# faça commit, crie a tag vX.Y.Z e envie a tag. A seção do CHANGELOG vira a descrição da release.
 name: release
 
 on:
@@ -16,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/check-version.sh "${GITHUB_REF_NAME#v}"
+      - name: CHANGELOG tem a seção da versão
+        run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}"
 
   bundles:
     needs: version
@@ -27,6 +30,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: Notas da versão
+        run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > release-notes.md
       - uses: actions/download-artifact@v4
         with:
           pattern: lawcrm-*
@@ -42,4 +48,6 @@ jobs:
         with:
           files: out/*
           draft: true
+          name: LawCRM ${{ github.ref_name }}
+          body_path: release-notes.md
           generate_release_notes: true
