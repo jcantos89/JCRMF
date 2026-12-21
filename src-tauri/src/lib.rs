@@ -62,6 +62,11 @@ pub fn run() {
             commands::cases::case_events_update,
             commands::cases::case_events_delete,
             commands::cases::lawyers_list,
+            commands::tasks::tasks_list,
+            commands::tasks::tasks_create,
+            commands::tasks::tasks_update,
+            commands::tasks::tasks_set_status,
+            commands::tasks::tasks_delete,
             commands::dev::seed_demo,
             commands::dev::has_data,
         ])

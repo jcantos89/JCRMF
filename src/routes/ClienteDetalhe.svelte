@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { api, errorMessage, type ClientDetail } from "../lib/api";
+  import { untrack } from "svelte";
+  import { api, errorMessage, type ClientDetail, type Task } from "../lib/api";
+  import TaskForm from "../lib/components/TaskForm.svelte";
+  import TaskItem from "../lib/components/TaskItem.svelte";
   import Badge from "../lib/components/Badge.svelte";
   import CaseForm from "../lib/components/CaseForm.svelte";
   import ClientForm from "../lib/components/ClientForm.svelte";
@@ -14,6 +17,9 @@
   let { id }: { id: number } = $props();
 
   let data = $state<ClientDetail | null>(null);
+  let taskList = $state<Task[]>([]);
+  let taskEditOpen = $state(false);
+  let taskEditing = $state<Task | null>(null);
   let c = $derived(data?.client);
   let notFound = $state(false);
   let editOpen = $state(false);
@@ -22,7 +28,10 @@
 
   async function load() {
     try {
-      data = await api.clients.detail(id);
+      [data, taskList] = await Promise.all([
+        api.clients.detail(id),
+        api.tasks.list({ client_id: id, include_done: true }),
+      ]);
       notFound = false;
     } catch (e) {
       if ((e as { code?: string })?.code === "not_found") notFound = true;
@@ -34,6 +43,24 @@
     void id;
     data = null;
     load();
+  });
+
+  // Recarrega quando algo muda fora daqui (ex.: tarefa rápida, conclusão de tarefa).
+  let seenVersion = ui.dataVersion;
+  $effect(() => {
+    const v = ui.dataVersion;
+    if (v !== seenVersion) {
+      seenVersion = v;
+      untrack(load);
+    }
+  });
+
+  // Tarefa rápida (Ctrl+Shift+T) nesta ficha já vem vinculada ao cliente.
+  $effect(() => {
+    const cl = c;
+    if (!cl) return;
+    ui.taskContext = { client_id: cl.id, client_name: cl.name };
+    return () => (ui.taskContext = null);
   });
 
   // Ctrl+N → novo cliente (consistente em todo o app); Ctrl+E → editar este.
@@ -88,7 +115,7 @@
   ];
   const counts = $derived({
     processos: data?.cases.length ?? 0,
-    tarefas: data?.tasks.filter((t) => t.status !== "Concluída").length ?? 0,
+    tarefas: taskList.filter((t) => t.status !== "Concluída").length,
     financeiro: data?.transactions.length ?? 0,
   });
 
@@ -190,26 +217,15 @@
           </ul>
         {/if}
       {:else if tab === "tarefas"}
-        {#if data.tasks.length === 0}
+        <div class="tabbar">
+          <button class="ghost" onclick={() => (ui.quickTaskOpen = true)}>+ Nova tarefa para este cliente</button>
+        </div>
+        {#if taskList.length === 0}
           <p class="muted empty">Nenhuma tarefa vinculada.</p>
         {:else}
           <ul>
-            {#each data.tasks as t (t.id)}
-              <li class={{ done: t.status === "Concluída" }}>
-                <div class="grow">
-                  <div>{t.title}</div>
-                  <div class="sub muted">
-                    <span class={dueClass(t.due_date, t.status)}>
-                      {#if !t.due_date}Sem prazo
-                      {:else if t.due_date === today}Hoje
-                      {:else if dueClass(t.due_date, t.status) === "overdue"}Atrasada · {formatDate(t.due_date)}
-                      {:else}{formatDate(t.due_date)}{/if}
-                    </span>
-                  </div>
-                </div>
-                <Badge label={t.priority} />
-                <Badge label={t.status} />
-              </li>
+            {#each taskList as t (t.id)}
+              <TaskItem task={t} {today} onedit={(x) => { taskEditing = x; taskEditOpen = true; }} />
             {/each}
           </ul>
         {/if}
@@ -239,6 +255,7 @@
 </div>
 
 <ClientForm bind:open={editOpen} client={data?.client ?? null} onsaved={() => load()} />
+<TaskForm bind:open={taskEditOpen} task={taskEditing} />
 <CaseForm bind:open={caseOpen} presetClient={c ? { id: c.id, name: c.name } : null}
   onsaved={(k) => router.go("processos", k.id)} />
 <ClientForm bind:open={newOpen} onsaved={(nc) => router.go("clientes", nc.id)} />
@@ -268,14 +285,11 @@
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 1rem; border-bottom: 1px solid var(--border); }
   li:last-child { border-bottom: none; }
-  li.done { opacity: 0.6; }
   .grow { flex: 1; min-width: 0; }
   .sub { font-size: 0.85rem; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92rem; }
   .date { width: 6rem; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
   .amount { min-width: 9rem; text-align: right; font-variant-numeric: tabular-nums; }
-  .overdue { color: var(--danger); font-weight: 600; }
-  .today { color: var(--warning); font-weight: 600; }
   .empty { padding: 1.25rem; margin: 0; }
   .tabbar { display: flex; justify-content: flex-end; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border); }
   .case-link { color: inherit; text-decoration: none; }

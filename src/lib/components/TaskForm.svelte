@@ -1,0 +1,218 @@
+<script lang="ts">
+  // Formulário de tarefa — usado na criação rápida (Ctrl+Shift+T) e na edição.
+  import { api, errorMessage, type Lawyer, type Task, type TaskInput } from "../api";
+  import { confirmDestructive } from "../confirm.svelte";
+  import { maskCNJ } from "../documents";
+  import { todayISO } from "../format";
+  import { PRIORITIES, TASK_STATUSES } from "../tasks";
+  import { toast } from "../toast.svelte";
+  import { ui } from "../ui.svelte";
+  import CasePicker from "./CasePicker.svelte";
+  import ClientPicker from "./ClientPicker.svelte";
+  import DateInput from "./DateInput.svelte";
+  import SlideOver from "./SlideOver.svelte";
+
+  export interface TaskPreset {
+    case_id?: number | null;
+    case_label?: string;
+    client_id?: number | null;
+    client_name?: string;
+  }
+
+  let {
+    open = $bindable(false),
+    task = null,
+    preset = null,
+    onsaved,
+  }: { open: boolean; task?: Task | null; preset?: TaskPreset | null; onsaved?: (t: Task) => void } = $props();
+
+  let title = $state("");
+  let description = $state("");
+  let due = $state("");
+  let dueErr = $state("");
+  let priority = $state("Média");
+  let status = $state("Pendente");
+  let caseId = $state<number | null>(null);
+  let caseLabel = $state("");
+  let clientId = $state<number | null>(null);
+  let clientName = $state("");
+  let assignedTo = $state<number | null>(null);
+  let lawyers = $state<Lawyer[]>([]);
+  let saving = $state(false);
+  let submitted = $state(false);
+
+  $effect(() => {
+    if (!open) return;
+    const t = task;
+    const p = preset;
+    title = t?.title ?? "";
+    description = t?.description ?? "";
+    due = t ? (t.due_date ?? "") : todayISO();
+    priority = t?.priority ?? "Média";
+    status = t?.status ?? "Pendente";
+    caseId = t?.case_id ?? p?.case_id ?? null;
+    caseLabel = t ? (t.case_number ? maskCNJ(t.case_number) : t.case_id ? "Processo sem número" : "") : (p?.case_label ?? "");
+    clientId = t?.client_id ?? p?.client_id ?? null;
+    clientName = t?.client_name ?? p?.client_name ?? "";
+    assignedTo = t?.assigned_to ?? null;
+    submitted = false;
+    api.lawyers.list().then((l) => (lawyers = l)).catch(() => (lawyers = []));
+  });
+
+  function shiftDays(n: number) {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    due = todayISO(d);
+  }
+
+  const titleErr = $derived(title.trim() ? "" : "Informe o título.");
+
+  async function submit(e?: Event) {
+    e?.preventDefault();
+    submitted = true;
+    if (titleErr) return document.getElementById("tf-title")?.focus();
+    if (dueErr) return document.getElementById("tf-due")?.focus();
+    const input: TaskInput = {
+      title,
+      description: description.trim() || null,
+      due_date: due || null,
+      priority,
+      status,
+      case_id: caseId,
+      client_id: clientId,
+      assigned_to: assignedTo,
+    };
+    saving = true;
+    try {
+      const saved = task ? await api.tasks.update(task.id, input) : await api.tasks.create(input);
+      toast(task ? "Tarefa atualizada." : "Tarefa criada.");
+      open = false;
+      ui.dataChanged();
+      onsaved?.(saved);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function remove() {
+    if (!task) return;
+    if (!(await confirmDestructive("Excluir tarefa?", `“${task.title}” será excluída.`))) return;
+    try {
+      await api.tasks.remove(task.id);
+      toast("Tarefa excluída.");
+      open = false;
+      ui.dataChanged();
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
+</script>
+
+<SlideOver bind:open title={task ? "Editar tarefa" : "Nova tarefa"} onsubmitshortcut={() => submit()}>
+  <form id="task-form" onsubmit={submit} novalidate>
+    <label>
+      <span>O que precisa ser feito? <span class="req" aria-hidden="true">*</span></span>
+      <input id="tf-title" data-autofocus bind:value={title} maxlength="200" aria-invalid={submitted && !!titleErr}
+        placeholder="Ex.: Protocolar contestação" autocomplete="off" />
+      {#if submitted && titleErr}<span class="err">{titleErr}</span>{/if}
+    </label>
+
+    <div class="row">
+      <label>
+        Prazo
+        <DateInput id="tf-due" bind:value={due} bind:error={dueErr} />
+        {#if dueErr}<span class="err">{dueErr}</span>{/if}
+      </label>
+      <div class="quick" role="group" aria-label="Atalhos de prazo">
+        <button type="button" onclick={() => shiftDays(0)}>Hoje</button>
+        <button type="button" onclick={() => shiftDays(1)}>Amanhã</button>
+        <button type="button" onclick={() => shiftDays(7)}>+7 dias</button>
+        <button type="button" onclick={() => (due = "")}>Sem prazo</button>
+      </div>
+    </div>
+
+    <fieldset>
+      <legend>Prioridade</legend>
+      <div class="seg" role="radiogroup" aria-label="Prioridade">
+        {#each PRIORITIES as p (p)}
+          <button type="button" role="radio" aria-checked={priority === p} class={[`p-${p}`, { on: priority === p }]}
+            onclick={() => (priority = p)}>{p}</button>
+        {/each}
+      </div>
+    </fieldset>
+
+    {#if task}
+      <label>
+        Status
+        <select bind:value={status}>
+          {#each TASK_STATUSES as s (s)}<option value={s}>{s}</option>{/each}
+        </select>
+      </label>
+    {/if}
+
+    <label>
+      Processo
+      <CasePicker bind:value={caseId} selectedLabel={caseLabel}
+        onpick={(it) => {
+          caseLabel = it?.label ?? "";
+          if (it?.clientId) { clientId = it.clientId; clientName = it.clientName ?? ""; }
+        }} />
+    </label>
+
+    <label>
+      Cliente
+      {#if caseId}
+        <input value={clientName} disabled title="Definido pelo processo" />
+        <span class="hint">Definido pelo processo.</span>
+      {:else}
+        <ClientPicker bind:value={clientId} selectedName={clientName} clearable
+          onpick={(it) => (clientName = it?.label ?? "")} />
+      {/if}
+    </label>
+
+    <label>
+      Responsável
+      <select bind:value={assignedTo}>
+        <option value={null}>—</option>
+        {#each lawyers as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+      </select>
+    </label>
+
+    <label>
+      Detalhes
+      <textarea bind:value={description} rows="3" maxlength="5000"></textarea>
+    </label>
+  </form>
+
+  {#snippet footer()}
+    {#if task}<button type="button" class="ghost danger" onclick={remove}>Excluir</button>{/if}
+    <span class="kbd-hint muted"><kbd>Ctrl+Enter</kbd> salva</span>
+    <button type="button" onclick={() => (open = false)}>Cancelar</button>
+    <button type="submit" form="task-form" class="primary" disabled={saving}>
+      {saving ? "Salvando…" : task ? "Salvar" : "Criar tarefa"}
+    </button>
+  {/snippet}
+</SlideOver>
+
+<style>
+  form { display: grid; gap: 1rem; }
+  .req { color: var(--danger); }
+  .row { display: grid; grid-template-columns: 9.5rem 1fr; gap: 0.75rem; align-items: end; }
+  .quick { display: flex; gap: 0.3rem; flex-wrap: wrap; padding-bottom: 2px; }
+  .quick button { padding: 0.3rem 0.55rem; font-size: 0.85rem; }
+  fieldset { border: none; padding: 0; margin: 0; }
+  legend { font-size: 0.9rem; font-weight: 500; margin-bottom: 0.3rem; }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; border: 1px solid var(--border); border-radius: var(--radius); padding: 3px; }
+  .seg button { border: none; justify-content: center; background: transparent; padding: 0.35rem; font-size: 0.9rem; }
+  .seg button.on { font-weight: 650; color: #fff; }
+  .seg .p-Baixa.on { background: #6b7280; }
+  .seg .p-Média.on { background: #2563eb; }
+  .seg .p-Alta.on { background: #c2410c; }
+  .seg .p-Urgente.on { background: #b91c1c; }
+  .danger { color: var(--danger); }
+  .kbd-hint { margin-right: auto; font-size: 0.82rem; align-self: center; }
+  textarea { resize: vertical; }
+  input:disabled { opacity: 0.7; }
+</style>

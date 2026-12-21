@@ -3,7 +3,7 @@
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
-  import SlideOver from "./lib/components/SlideOver.svelte";
+  import TaskForm from "./lib/components/TaskForm.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import { router } from "./lib/router.svelte";
@@ -47,12 +47,7 @@
 </div>
 
 <CommandPalette />
-<SlideOver bind:open={ui.quickTaskOpen} title="Nova tarefa rápida">
-  <p class="muted">A criação rápida de tarefas (<kbd>Ctrl+Shift+T</kbd>) chega na Fase 4.</p>
-  {#snippet footer()}
-    <button onclick={() => (ui.quickTaskOpen = false)}>Fechar</button>
-  {/snippet}
-</SlideOver>
+<TaskForm bind:open={ui.quickTaskOpen} preset={ui.taskContext} />
 <ConfirmDialog />
 <Toasts />
 

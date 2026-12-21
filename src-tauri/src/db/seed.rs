@@ -253,6 +253,7 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
         (9, "0705566", "8", "07", "0001", "TJDFT — 5ª Vara Cível de Brasília", "Cível", "Ativo", "Condomínio Solar", 9_800_000, 30),
     ];
     let mut case_ids = vec![];
+    let case_client: Vec<usize> = cases.iter().map(|c| c.0).collect();
     for (i, (ci, seq, j, tr, origin, court, area, status, opp, value, ago)) in
         cases.iter().enumerate()
     {
@@ -326,7 +327,10 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
                 prio,
                 status,
                 case_idx.map(|c| case_ids[c]),
-                client_idx.map(|c| client_ids[c]),
+                // tarefa de processo herda o cliente do processo (como na validação do app)
+                client_idx
+                    .or(case_idx.map(|c| case_client[c]))
+                    .map(|c| client_ids[c]),
                 lawyer_ids[i % lawyer_ids.len()],
             ],
         )?;
@@ -419,6 +423,16 @@ mod tests {
         for n in nums {
             assert!(cnj::is_valid(&n), "{n}");
         }
+
+        let mismatched: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM tasks t JOIN cases k ON k.id = t.case_id
+                 WHERE t.client_id IS NOT k.client_id",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(mismatched, 0, "tarefa de processo deve ter o cliente do processo");
 
         // segunda vez é recusada
         assert!(seed_demo(&mut c).is_err());

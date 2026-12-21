@@ -8,6 +8,7 @@ pub mod migrations;
 pub mod search;
 pub mod seed;
 pub mod settings;
+pub mod tasks;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};

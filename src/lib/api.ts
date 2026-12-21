@@ -191,6 +191,38 @@ export interface CaseDetail {
   finance: ClientDetail["finance"];
 }
 
+// ---------------------------------------------------------------- tarefas
+export interface Task {
+  id: number;
+  title: string;
+  description: string | null;
+  due_date: string | null;
+  priority: string;
+  status: string;
+  case_id: number | null;
+  case_number: string | null;
+  client_id: number | null;
+  client_name: string | null;
+  assigned_to: number | null;
+  assignee_name: string | null;
+  created_at: string;
+}
+
+export type TaskInput = Pick<
+  Task,
+  "title" | "description" | "due_date" | "priority" | "status" | "case_id" | "client_id" | "assigned_to"
+>;
+
+export interface TaskFilter {
+  query?: string;
+  status?: string | null;
+  priority?: string | null;
+  assigned_to?: number | null;
+  case_id?: number | null;
+  client_id?: number | null;
+  include_done?: boolean;
+}
+
 export interface SeedReport {
   lawyers: number;
   clients: number;
@@ -225,6 +257,13 @@ export const api = {
     addEvent: (caseId: number, input: EventInput) => call<CaseEvent>("case_events_add", { caseId, input }),
     updateEvent: (id: number, input: EventInput) => call<CaseEvent>("case_events_update", { id, input }),
     removeEvent: (id: number) => call<void>("case_events_delete", { id }),
+  },
+  tasks: {
+    list: (filter: TaskFilter) => call<Task[]>("tasks_list", { filter }),
+    create: (input: TaskInput) => call<Task>("tasks_create", { input }),
+    update: (id: number, input: TaskInput) => call<Task>("tasks_update", { id, input }),
+    setStatus: (id: number, status: string) => call<Task>("tasks_set_status", { id, status }),
+    remove: (id: number) => call<void>("tasks_delete", { id }),
   },
   lawyers: {
     list: () => call<Lawyer[]>("lawyers_list"),

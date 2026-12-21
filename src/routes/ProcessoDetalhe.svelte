@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { api, errorMessage, type CaseDetail } from "../lib/api";
+  import { untrack } from "svelte";
+  import { api, errorMessage, type CaseDetail, type Task } from "../lib/api";
+  import TaskForm from "../lib/components/TaskForm.svelte";
+  import TaskItem from "../lib/components/TaskItem.svelte";
   import Badge from "../lib/components/Badge.svelte";
   import CaseForm from "../lib/components/CaseForm.svelte";
   import EventTimeline from "../lib/components/EventTimeline.svelte";
@@ -14,6 +17,9 @@
   let { id }: { id: number } = $props();
 
   let data = $state<CaseDetail | null>(null);
+  let taskList = $state<Task[]>([]);
+  let taskEditOpen = $state(false);
+  let taskEditing = $state<Task | null>(null);
   let k = $derived(data?.case);
   let notFound = $state(false);
   let editOpen = $state(false);
@@ -22,7 +28,10 @@
 
   async function load() {
     try {
-      data = await api.cases.detail(id);
+      [data, taskList] = await Promise.all([
+        api.cases.detail(id),
+        api.tasks.list({ case_id: id, include_done: true }),
+      ]);
       notFound = false;
     } catch (e) {
       if ((e as { code?: string })?.code === "not_found") notFound = true;
@@ -34,6 +43,28 @@
     void id;
     data = null;
     load();
+  });
+
+  let seenVersion = ui.dataVersion;
+  $effect(() => {
+    const v = ui.dataVersion;
+    if (v !== seenVersion) {
+      seenVersion = v;
+      untrack(load);
+    }
+  });
+
+  // Tarefa rápida (Ctrl+Shift+T) nesta ficha já vem vinculada ao processo.
+  $effect(() => {
+    const kk = k;
+    if (!kk) return;
+    ui.taskContext = {
+      case_id: kk.id,
+      case_label: kk.number ? maskCNJ(kk.number) : "Processo sem número",
+      client_id: kk.client_id,
+      client_name: kk.client_name,
+    };
+    return () => (ui.taskContext = null);
   });
 
   $effect(() => {
@@ -82,8 +113,6 @@
   }
 
   const today = todayISO();
-  const isLate = (t: { status: string; due_date: string | null }) =>
-    t.status !== "Concluída" && !!t.due_date && t.due_date < today;
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
@@ -148,18 +177,16 @@
         </section>
 
         <section class="card">
-          <h2 class="sec">Tarefas <span class="count">{data.tasks.filter((t) => t.status !== "Concluída").length}</span></h2>
-          {#if data.tasks.length === 0}
+          <h2 class="sec">
+            Tarefas <span class="count">{taskList.filter((t) => t.status !== "Concluída").length}</span>
+            <button class="ghost add" onclick={() => (ui.quickTaskOpen = true)} title="Nova tarefa (Ctrl+Shift+T)">+ Nova</button>
+          </h2>
+          {#if taskList.length === 0}
             <p class="muted small">Nenhuma tarefa para este processo.</p>
           {:else}
             <ul class="tasks">
-              {#each data.tasks as t (t.id)}
-                <li class={{ done: t.status === "Concluída" }}>
-                  <span class="grow">{t.title}</span>
-                  <span class={["due", { late: isLate(t), today: t.due_date === today && t.status !== "Concluída" }]}>
-                    {t.due_date === today ? "Hoje" : isLate(t) ? `Atrasada · ${formatDate(t.due_date)}` : formatDate(t.due_date)}
-                  </span>
-                </li>
+              {#each taskList as t (t.id)}
+                <TaskItem task={t} {today} showLinks={false} onedit={(x) => { taskEditing = x; taskEditOpen = true; }} />
               {/each}
             </ul>
           {/if}
@@ -169,6 +196,7 @@
   {/if}
 </div>
 
+<TaskForm bind:open={taskEditOpen} task={taskEditing} />
 <CaseForm bind:open={editOpen} kase={k ?? null} onsaved={() => load()} />
 <CaseForm bind:open={newOpen} onsaved={(c) => router.go("processos", c.id)} />
 
@@ -199,9 +227,8 @@
   .fin strong { font-variant-numeric: tabular-nums; }
   .pos { color: var(--success); }
   .neg { color: var(--danger); }
-  .tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; font-size: 0.93rem; }
-  .tasks li { display: flex; gap: 0.5rem; align-items: baseline; }
-  .tasks li.done { opacity: 0.55; text-decoration: line-through; }
+  .tasks { list-style: none; margin: 0 -1.1rem -1rem; padding: 0; font-size: 0.93rem; border-top: 1px solid var(--border); }
+  .add { margin-left: auto; text-transform: none; letter-spacing: 0; padding: 0.1rem 0.5rem; font-size: 0.85rem; color: var(--accent); }
   .grow { flex: 1; }
   .due { font-size: 0.82rem; color: var(--text-muted); white-space: nowrap; }
   .due.late { color: var(--danger); font-weight: 600; }

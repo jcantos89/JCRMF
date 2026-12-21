@@ -7,3 +7,4 @@ pub mod clients;
 pub mod dev;
 pub mod search;
 pub mod settings;
+pub mod tasks;
