@@ -3,6 +3,7 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+use crate::domain::qualification::{self, Party, Qualification};
 use crate::domain::{address, documents};
 use crate::error::{AppError, AppResult};
 
@@ -19,6 +20,12 @@ pub struct Client {
     pub city: Option<String>,
     pub state: Option<String>,
     pub notes: Option<String>,
+    pub sex: Option<String>,
+    pub rg: Option<String>,
+    pub rg_issuer: Option<String>,
+    pub nationality: Option<String>,
+    pub profession: Option<String>,
+    pub marital_status: Option<String>,
     pub created_at: String,
     pub archived: bool,
 }
@@ -36,6 +43,18 @@ pub struct ClientInput {
     pub city: Option<String>,
     pub state: Option<String>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub sex: Option<String>,
+    #[serde(default)]
+    pub rg: Option<String>,
+    #[serde(default)]
+    pub rg_issuer: Option<String>,
+    #[serde(default)]
+    pub nationality: Option<String>,
+    #[serde(default)]
+    pub profession: Option<String>,
+    #[serde(default)]
+    pub marital_status: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -185,6 +204,37 @@ pub fn validate(input: ClientInput) -> AppResult<ClientInput> {
         }
     }
 
+    // Dados de qualificação só existem para pessoa física.
+    let pf = kind == "PF";
+    let sex = clean(input.sex).map(|s| s.to_uppercase()).filter(|_| pf);
+    if let Some(sx) = &sex {
+        if sx != "M" && sx != "F" {
+            return Err(AppError::validation("Sexo inválido."));
+        }
+    }
+    let marital_status = clean(input.marital_status).filter(|_| pf);
+    if let Some(m) = &marital_status {
+        if !qualification::is_marital_key(m) {
+            return Err(AppError::validation("Estado civil inválido."));
+        }
+    }
+    let rg = limit(clean(input.rg).filter(|_| pf), 30, "RG")?;
+    let rg_issuer = limit(
+        clean(input.rg_issuer)
+            .filter(|_| pf)
+            .map(|s| s.to_uppercase()),
+        20,
+        "Órgão emissor",
+    )?;
+    let nationality = limit(
+        clean(input.nationality)
+            .filter(|_| pf)
+            .map(|s| s.to_lowercase()),
+        40,
+        "Nacionalidade",
+    )?;
+    let profession = limit(clean(input.profession).filter(|_| pf), 80, "Profissão")?;
+
     Ok(ClientInput {
         kind,
         name,
@@ -196,7 +246,24 @@ pub fn validate(input: ClientInput) -> AppResult<ClientInput> {
         city: clean(input.city),
         state,
         notes: clean(input.notes),
+        sex,
+        rg,
+        rg_issuer,
+        nationality,
+        profession,
+        marital_status,
     })
+}
+
+fn limit(v: Option<String>, max: usize, label: &str) -> AppResult<Option<String>> {
+    if let Some(s) = &v {
+        if s.chars().count() > max {
+            return Err(AppError::validation(format!(
+                "{label}: máximo de {max} caracteres."
+            )));
+        }
+    }
+    Ok(v)
 }
 
 fn ensure_unique_doc(
@@ -223,8 +290,8 @@ fn ensure_unique_doc(
 
 // ---------------------------------------------------------------- CRUD
 
-const CLIENT_COLS: &str =
-    "id, kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes, created_at, archived";
+const CLIENT_COLS: &str = "id, kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes, created_at, archived,
+     sex, rg, rg_issuer, nationality, profession, marital_status";
 
 fn map_client(r: &Row<'_>) -> rusqlite::Result<Client> {
     Ok(Client {
@@ -241,6 +308,12 @@ fn map_client(r: &Row<'_>) -> rusqlite::Result<Client> {
         notes: r.get(10)?,
         created_at: r.get(11)?,
         archived: r.get(12)?,
+        sex: r.get(13)?,
+        rg: r.get(14)?,
+        rg_issuer: r.get(15)?,
+        nationality: r.get(16)?,
+        profession: r.get(17)?,
+        marital_status: r.get(18)?,
     })
 }
 
@@ -256,11 +329,26 @@ pub fn create(conn: &Connection, input: ClientInput) -> AppResult<Client> {
     let c = validate(input)?;
     ensure_unique_doc(conn, &c.cpf_cnpj, None)?;
     conn.execute(
-        "INSERT INTO clients (kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO clients (kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes,
+                              sex, rg, rg_issuer, nationality, profession, marital_status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
-            c.kind, c.name, c.cpf_cnpj, c.email, c.phone, c.address, c.cep, c.city, c.state,
-            c.notes
+            c.kind,
+            c.name,
+            c.cpf_cnpj,
+            c.email,
+            c.phone,
+            c.address,
+            c.cep,
+            c.city,
+            c.state,
+            c.notes,
+            c.sex,
+            c.rg,
+            c.rg_issuer,
+            c.nationality,
+            c.profession,
+            c.marital_status
         ],
     )?;
     get(conn, conn.last_insert_rowid())
@@ -271,16 +359,57 @@ pub fn update(conn: &Connection, id: i64, input: ClientInput) -> AppResult<Clien
     ensure_unique_doc(conn, &c.cpf_cnpj, Some(id))?;
     let n = conn.execute(
         "UPDATE clients SET kind=?1, name=?2, cpf_cnpj=?3, email=?4, phone=?5, address=?6, cep=?7,
-                city=?8, state=?9, notes=?10 WHERE id=?11",
+                city=?8, state=?9, notes=?10, sex=?11, rg=?12, rg_issuer=?13, nationality=?14,
+                profession=?15, marital_status=?16 WHERE id=?17",
         params![
-            c.kind, c.name, c.cpf_cnpj, c.email, c.phone, c.address, c.cep, c.city, c.state,
-            c.notes, id
+            c.kind,
+            c.name,
+            c.cpf_cnpj,
+            c.email,
+            c.phone,
+            c.address,
+            c.cep,
+            c.city,
+            c.state,
+            c.notes,
+            c.sex,
+            c.rg,
+            c.rg_issuer,
+            c.nationality,
+            c.profession,
+            c.marital_status,
+            id
         ],
     )?;
     if n == 0 {
         return Err(AppError::NotFound);
     }
     get(conn, id)
+}
+
+/// Qualificação completa do cliente para peças (texto + campos que faltaram).
+pub fn qualification(conn: &Connection, id: i64) -> AppResult<Qualification> {
+    let c = get(conn, id)?;
+    let party = Party {
+        kind: &c.kind,
+        name: &c.name,
+        sex: c.sex.as_deref(),
+        nationality: c.nationality.as_deref(),
+        marital_status: c.marital_status.as_deref(),
+        profession: c.profession.as_deref(),
+        document: c.cpf_cnpj.as_deref(),
+        rg: c.rg.as_deref(),
+        rg_issuer: c.rg_issuer.as_deref(),
+        address: qualification::full_address(
+            c.address.as_deref(),
+            c.city.as_deref(),
+            c.state.as_deref(),
+            c.cep.as_deref(),
+        ),
+        email: c.email.as_deref(),
+        phone: c.phone.as_deref(),
+    };
+    Ok(qualification::client(&party))
 }
 
 pub fn set_archived(conn: &Connection, id: i64, archived: bool) -> AppResult<Client> {

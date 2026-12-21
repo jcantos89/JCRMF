@@ -31,6 +31,13 @@ pub fn run() {
     let log_guard = logging::init(&paths.logs_dir);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "iniciando LawCRM");
 
+    // Atualização do app: copia o banco antigo antes de migrar o esquema.
+    match backup::before_upgrade(&paths) {
+        Ok(Some(name)) => tracing::info!(file = %name, "cópia antes de atualizar o banco"),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = ?e, "falha na cópia antes de atualizar o banco"),
+    }
+
     let db = match Db::open(&paths.db_file) {
         Ok(db) => db,
         Err(e) => {
@@ -50,6 +57,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(AppState { db, paths })
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
@@ -62,6 +70,7 @@ pub fn run() {
             commands::clients::clients_update,
             commands::clients::clients_set_archived,
             commands::clients::clients_delete,
+            commands::clients::clients_qualification_copy,
             commands::cases::cases_list,
             commands::cases::cases_detail,
             commands::cases::cases_create,
@@ -71,7 +80,12 @@ pub fn run() {
             commands::cases::case_events_add,
             commands::cases::case_events_update,
             commands::cases::case_events_delete,
-            commands::cases::lawyers_list,
+            commands::lawyers::lawyers_list,
+            commands::lawyers::lawyers_create,
+            commands::lawyers::lawyers_update,
+            commands::lawyers::lawyers_set_active,
+            commands::lawyers::lawyers_delete,
+            commands::lawyers::lawyers_qualification_copy,
             commands::tasks::tasks_list,
             commands::tasks::tasks_create,
             commands::tasks::tasks_update,

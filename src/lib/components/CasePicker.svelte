@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api } from "../api";
-  import { maskCNJ } from "../documents";
+  import { formatCaseNumber } from "../documents";
   import Picker, { type PickerItem } from "./Picker.svelte";
 
   let {
@@ -21,7 +21,7 @@
   const search = async (q: string) =>
     (await api.cases.list({ query: q, client_id: clientId })).map((k) => ({
       id: k.id,
-      label: k.number ? maskCNJ(k.number) : `Sem número · ${k.area}`,
+      label: k.number ? formatCaseNumber(k.number) : `Sem número · ${k.area}`,
       hint: k.client_name,
       clientId: k.client_id,
       clientName: k.client_name,

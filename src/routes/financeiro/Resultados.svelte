@@ -4,7 +4,7 @@
   import { api, errorMessage, type PnlRow } from "../../lib/api";
   import EmptyState from "../../lib/components/EmptyState.svelte";
   import PeriodBar from "../../lib/components/PeriodBar.svelte";
-  import { maskCNJ } from "../../lib/documents";
+  import { formatCaseNumber } from "../../lib/documents";
   import { periodRange } from "../../lib/finance";
   import { fin } from "../../lib/finance-state.svelte";
   import { formatBRL } from "../../lib/format";
@@ -80,7 +80,7 @@
           <tr>
             <td>
               <button class="linkish" onclick={() => open(r)}>
-                {by === "case" ? (r.label ? maskCNJ(r.label) : "Processo sem número") : r.label}
+                {by === "case" ? (r.label ? formatCaseNumber(r.label) : "Processo sem número") : r.label}
               </button>
               {#if r.sublabel}<span class="muted sub">{r.sublabel}</span>{/if}
             </td>

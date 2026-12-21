@@ -4,7 +4,7 @@
     api, errorMessage, type Account, type Category, type Direction, type Transaction, type TransactionInput,
   } from "../api";
   import { confirmDestructive } from "../confirm.svelte";
-  import { maskCNJ } from "../documents";
+  import { formatCaseNumber } from "../documents";
   import { PAYMENT_METHODS, settledStatus } from "../finance";
   import { formatBRL, todayISO } from "../format";
   import { toast } from "../toast.svelte";
@@ -65,7 +65,7 @@
     description = t?.description ?? "";
     paymentMethod = t?.payment_method ?? "";
     caseId = t?.case_id ?? p?.case_id ?? null;
-    caseLabel = t ? (t.case_number ? maskCNJ(t.case_number) : t.case_id ? "Processo sem número" : "") : (p?.case_label ?? "");
+    caseLabel = t ? (t.case_number ? formatCaseNumber(t.case_number) : t.case_id ? "Processo sem número" : "") : (p?.case_label ?? "");
     clientId = t?.client_id ?? p?.client_id ?? null;
     clientName = t?.client_name ?? p?.client_name ?? "";
     submitted = false;

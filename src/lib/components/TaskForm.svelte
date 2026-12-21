@@ -2,7 +2,7 @@
   // Formulário de tarefa — usado na criação rápida (Ctrl+Shift+T) e na edição.
   import { api, errorMessage, type Lawyer, type Task, type TaskInput } from "../api";
   import { confirmDestructive } from "../confirm.svelte";
-  import { maskCNJ } from "../documents";
+  import { formatCaseNumber } from "../documents";
   import { todayISO } from "../format";
   import { PRIORITIES, TASK_STATUSES } from "../tasks";
   import { toast } from "../toast.svelte";
@@ -51,7 +51,7 @@
     priority = t?.priority ?? "Média";
     status = t?.status ?? "Pendente";
     caseId = t?.case_id ?? p?.case_id ?? null;
-    caseLabel = t ? (t.case_number ? maskCNJ(t.case_number) : t.case_id ? "Processo sem número" : "") : (p?.case_label ?? "");
+    caseLabel = t ? (t.case_number ? formatCaseNumber(t.case_number) : t.case_id ? "Processo sem número" : "") : (p?.case_label ?? "");
     clientId = t?.client_id ?? p?.client_id ?? null;
     clientName = t?.client_name ?? p?.client_name ?? "";
     assignedTo = t?.assigned_to ?? null;

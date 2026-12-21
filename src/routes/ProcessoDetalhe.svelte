@@ -8,9 +8,9 @@
   import CaseForm from "../lib/components/CaseForm.svelte";
   import EventTimeline from "../lib/components/EventTimeline.svelte";
   import { confirmDestructive } from "../lib/confirm.svelte";
-  import { maskCNJ } from "../lib/documents";
+  import { formatCaseNumber } from "../lib/documents";
   import { formatBRL, formatDate, todayISO } from "../lib/format";
-  import { CASE_STATUSES } from "../lib/legal";
+  import { areaLabel, CASE_STATUSES } from "../lib/legal";
   import { router } from "../lib/router.svelte";
   import { toast } from "../lib/toast.svelte";
   import { ui } from "../lib/ui.svelte";
@@ -62,7 +62,7 @@
     if (!kk) return;
     ui.taskContext = {
       case_id: kk.id,
-      case_label: kk.number ? maskCNJ(kk.number) : "Processo sem número",
+      case_label: kk.number ? formatCaseNumber(kk.number) : "Processo sem número",
       client_id: kk.client_id,
       client_name: kk.client_name,
     };
@@ -99,7 +99,7 @@
 
   async function remove() {
     if (!k) return;
-    const label = k.number ? maskCNJ(k.number) : "sem número";
+    const label = k.number ? formatCaseNumber(k.number) : "sem número";
     const ok = await confirmDestructive(
       "Excluir processo?",
       `O processo ${label} e todos os seus andamentos serão excluídos permanentemente.`,
@@ -115,6 +115,21 @@
   }
 
   const today = todayISO();
+
+  async function copyLawyer() {
+    if (!data?.case.lawyer_id) return;
+    try {
+      const q = await api.lawyers.copyQualification(data.case.lawyer_id);
+      toast(
+        q.missing.length
+          ? `Qualificação copiada, mas faltam no cadastro do advogado: ${q.missing.join(", ")}.`
+          : "Qualificação do advogado copiada.",
+        q.missing.length ? "info" : "success",
+      );
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
@@ -129,11 +144,14 @@
   {:else}
     <div class="page-head">
       <div class="title">
-        <h1 class={{ mono: !!k.number }}>{k.number ? maskCNJ(k.number) : "Processo sem número"}</h1>
+        <h1 class={{ mono: !!k.number && k.kind === "Judicial" }}>
+          {k.number ? formatCaseNumber(k.number) : k.kind === "Judicial" ? "Processo sem número" : "Procedimento extrajudicial"}
+        </h1>
         <p class="meta muted">
           <a href={`#/clientes/${k.client_id}`}>{k.client_name}</a>
           {#if k.opposing_party}<span>× {k.opposing_party}</span>{/if}
-          <Badge label={k.area} tone="slate" />
+          <Badge label={areaLabel(k.area)} tone="slate" />
+          {#if k.kind === "Extrajudicial"}<Badge label="Extrajudicial" tone="amber" />{/if}
         </p>
       </div>
       <div class="actions">
@@ -158,10 +176,18 @@
         <section class="card">
           <h2 class="sec">Detalhes</h2>
           <dl>
-            <dt>Tribunal</dt><dd>{k.court ?? "—"}</dd>
-            <dt>Responsável</dt><dd>{k.lawyer_name ?? "—"}</dd>
+            <dt>{k.kind === "Judicial" ? "Tribunal" : "Órgão"}</dt><dd>{k.court ?? "—"}</dd>
+            <dt>Responsável</dt>
+            <dd>
+              {k.lawyer_name ?? "—"}
+              {#if k.lawyer_id}
+                <button class="ghost link" onclick={copyLawyer} title="Copia a qualificação do advogado responsável">
+                  Copiar qualificação
+                </button>
+              {/if}
+            </dd>
             <dt>Valor da causa</dt><dd class="num">{k.value_claim ? formatBRL(k.value_claim) : "—"}</dd>
-            <dt>Distribuído</dt><dd>{formatDate(k.opened_at) || "—"}</dd>
+            <dt>{k.kind === "Judicial" ? "Distribuído" : "Iniciado"}</dt><dd>{formatDate(k.opened_at) || "—"}</dd>
             {#if k.closed_at}<dt>Encerrado</dt><dd>{formatDate(k.closed_at)}</dd>{/if}
           </dl>
           {#if k.notes}<p class="notes">{k.notes}</p>{/if}
@@ -201,12 +227,13 @@
 
 <TaskForm bind:open={taskEditOpen} task={taskEditing} />
 <TransactionForm bind:open={txOpen} preset={k ? {
-  case_id: k.id, case_label: k.number ? maskCNJ(k.number) : "Processo sem número", client_id: k.client_id, client_name: k.client_name,
+  case_id: k.id, case_label: k.number ? formatCaseNumber(k.number) : "Processo sem número", client_id: k.client_id, client_name: k.client_name,
 } : null} />
 <CaseForm bind:open={editOpen} kase={k ?? null} onsaved={() => load()} />
 <CaseForm bind:open={newOpen} onsaved={(c) => router.go("processos", c.id)} />
 
 <style>
+  .link { font-size: 0.8rem; padding: 0 0.3rem; color: var(--accent); min-height: 0; }
   .back { display: inline-block; margin-bottom: 0.75rem; text-decoration: none; color: var(--text-muted); font-size: 0.92rem; }
   .back:hover { color: var(--accent); }
   .title { min-width: 0; }

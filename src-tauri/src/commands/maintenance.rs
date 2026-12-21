@@ -30,15 +30,27 @@ fn chosen(p: Option<tauri_plugin_dialog::FilePath>) -> AppResult<Option<PathBuf>
 pub async fn backup_export(
     app: AppHandle,
     state: State<'_, AppState>,
+    transfer: Option<bool>,
 ) -> AppResult<Option<BackupInfo>> {
+    // Mesmo arquivo nos dois casos; muda só o nome sugerido e o título do diálogo.
+    let transfer = transfer.unwrap_or(false);
     let name = format!(
-        "lawcrm-backup-{}.zip",
+        "{}-{}.zip",
+        if transfer {
+            "lawcrm-dados-completos"
+        } else {
+            "lawcrm-backup"
+        },
         chrono::Local::now().format("%Y-%m-%d")
     );
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("Salvar backup")
+        .set_title(if transfer {
+            "Exportar todos os dados"
+        } else {
+            "Salvar backup"
+        })
         .add_filter(ZIP_FILTER.0, ZIP_FILTER.1)
         .set_file_name(&name);
     if let Ok(docs) = app.path().document_dir() {

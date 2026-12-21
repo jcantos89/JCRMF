@@ -5,7 +5,7 @@
   import EmptyState from "../../lib/components/EmptyState.svelte";
   import Icon from "../../lib/components/Icon.svelte";
   import PeriodBar from "../../lib/components/PeriodBar.svelte";
-  import { maskCNJ } from "../../lib/documents";
+  import { formatCaseNumber } from "../../lib/documents";
   import { isOverdue, isSettled, periodRange, settledStatus, signed } from "../../lib/finance";
   import { fin } from "../../lib/finance-state.svelte";
   import { formatBRL, formatDate, todayISO } from "../../lib/format";
@@ -207,7 +207,7 @@
               </span>
               <span class="link">
                 {#if t.client_name}<span>{t.client_name}</span>{/if}
-                {#if t.case_number}<span class="muted mono">{maskCNJ(t.case_number)}</span>{/if}
+                {#if t.case_number}<span class="muted mono">{formatCaseNumber(t.case_number)}</span>{/if}
                 {#if !t.client_name && !t.case_number}<span class="muted">—</span>{/if}
               </span>
               <span class="status">

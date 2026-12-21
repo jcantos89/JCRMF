@@ -54,9 +54,24 @@ export interface Client {
   notes: string | null;
   created_at: string;
   archived: boolean;
+  /** Qualificação (só pessoa física). */
+  sex: Sex | null;
+  rg: string | null;
+  rg_issuer: string | null;
+  nationality: string | null;
+  profession: string | null;
+  marital_status: string | null;
 }
 
+export type Sex = "M" | "F";
+
 export type ClientInput = Omit<Client, "id" | "created_at" | "archived">;
+
+/** Texto da qualificação (já copiado) e o que faltou no cadastro. */
+export interface Qualification {
+  text: string;
+  missing: string[];
+}
 
 export interface ClientFilter {
   query?: string;
@@ -121,14 +136,33 @@ export interface Lawyer {
   id: number;
   name: string;
   oab: string | null;
+  oab_uf: string | null;
+  sex: Sex | null;
+  marital_status: string | null;
+  office_address: string | null;
   email: string | null;
   active: boolean;
+  /** processos em que é responsável */
+  cases: number;
 }
+
+export interface LawyerInput {
+  name: string;
+  oab: string;
+  oab_uf: string;
+  sex: Sex | "";
+  marital_status: string;
+  office_address: string;
+  email: string;
+}
+
+export type CaseKind = "Judicial" | "Extrajudicial";
 
 export interface Case {
   id: number;
   client_id: number;
   client_name: string;
+  kind: CaseKind;
   number: string | null;
   court: string | null;
   area: string;
@@ -154,6 +188,7 @@ export interface CaseFilter {
 
 export interface CaseListItem {
   id: number;
+  kind: CaseKind;
   number: string | null;
   client_id: number;
   client_name: string;
@@ -368,7 +403,7 @@ export interface BackupManifest {
   app_version: string;
   schema_version: number;
   created_at: string;
-  counts: { clients: number; cases: number; tasks: number; transactions: number };
+  counts: { clients: number; cases: number; tasks: number; transactions: number; lawyers?: number };
 }
 
 export interface BackupInfo {
@@ -413,6 +448,8 @@ export const api = {
     update: (id: number, input: ClientInput) => call<Client>("clients_update", { id, input }),
     setArchived: (id: number, archived: boolean) => call<Client>("clients_set_archived", { id, archived }),
     remove: (id: number) => call<void>("clients_delete", { id }),
+    /** Gera a qualificação completa e copia para a área de transferência. */
+    copyQualification: (id: number) => call<Qualification>("clients_qualification_copy", { id }),
   },
   cases: {
     list: (filter: CaseFilter) => call<CaseListItem[]>("cases_list", { filter }),
@@ -453,7 +490,7 @@ export const api = {
   },
   maintenance: {
     /** Abre o diálogo "Salvar"; null = cancelado. */
-    exportBackup: () => call<BackupInfo | null>("backup_export"),
+    exportBackup: (transfer = false) => call<BackupInfo | null>("backup_export", { transfer }),
     /** Abre o diálogo "Abrir" e restaura; null = cancelado. */
     importBackup: () => call<BackupManifest | null>("backup_import"),
     localBackups: () => call<LocalBackup[]>("backups_list"),
@@ -464,7 +501,13 @@ export const api = {
     clearLogo: () => call<void>("settings_clear_logo"),
   },
   lawyers: {
-    list: () => call<Lawyer[]>("lawyers_list"),
+    /** Só ativos (para seletores); `all` inclui desativados. */
+    list: (all = false) => call<Lawyer[]>("lawyers_list", { all }),
+    create: (input: LawyerInput) => call<Lawyer>("lawyers_create", { input }),
+    update: (id: number, input: LawyerInput) => call<Lawyer>("lawyers_update", { id, input }),
+    setActive: (id: number, active: boolean) => call<Lawyer>("lawyers_set_active", { id, active }),
+    remove: (id: number) => call<void>("lawyers_delete", { id }),
+    copyQualification: (id: number) => call<Qualification>("lawyers_qualification_copy", { id }),
   },
   dev: {
     seed: () => call<SeedReport>("seed_demo"),

@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { api, errorMessage, type AppInfo, type BackupManifest, type LocalBackup } from "../lib/api";
   import Icon from "../lib/components/Icon.svelte";
+  import Advogados from "./configuracoes/Advogados.svelte";
   import { confirmDestructive } from "../lib/confirm.svelte";
   import { daysBetween, formatBytes, formatDate, formatDateTime, todayISO } from "../lib/format";
   import { LOGO_TYPES, logoFromFile } from "../lib/image";
@@ -10,7 +11,6 @@
 
   let firmName = $state("");
   let accent = $state("#1f6feb");
-  let defaultOab = $state("");
   let lastBackup = $state<string | null>(null);
   let info = $state<AppInfo | null>(null);
   let locals = $state<LocalBackup[]>([]);
@@ -28,7 +28,6 @@
       const s = await api.settings.get();
       firmName = s.firm_name ?? "";
       accent = s.accent_color ?? "#1f6feb";
-      defaultOab = s.default_oab ?? "";
       lastBackup = s.last_backup_at ?? null;
       [info, hasData, locals] = await Promise.all([api.appInfo(), api.dev.hasData(), api.maintenance.localBackups()]);
     } catch (e) {
@@ -48,7 +47,6 @@
     try {
       await api.settings.set("firm_name", firmName);
       await api.settings.set("accent_color", accent);
-      await api.settings.set("default_oab", defaultOab);
       ui.firmName = firmName.trim();
       applyAccent(accent);
       toast("Configurações salvas.");
@@ -101,12 +99,33 @@
   const summary = (m: BackupManifest) =>
     `${m.counts.clients} clientes, ${m.counts.cases} processos e ${m.counts.transactions} lançamentos`;
 
-  async function exportBackup() {
-    const r = await run("export", () => api.maintenance.exportBackup());
+  async function exportBackup(transfer = false) {
+    const r = await run(transfer ? "transfer" : "export", () => api.maintenance.exportBackup(transfer));
     if (r) {
       lastBackup = r.manifest.created_at;
-      toast(`Backup salvo: ${r.file_name} (${formatBytes(r.size)}).`, "success", 5000);
+      toast(
+        transfer
+          ? `Dados exportados: ${r.file_name} (${formatBytes(r.size)}) — ${summary(r.manifest)}. Leve este arquivo para o outro computador.`
+          : `Backup salvo: ${r.file_name} (${formatBytes(r.size)}).`,
+        "success",
+        transfer ? 8000 : 5000,
+      );
     }
+  }
+
+  async function importTransfer() {
+    // Banco vazio (o caso normal no computador novo): nada a substituir, vai direto ao arquivo.
+    if (
+      hasData &&
+      !(await confirmDestructive(
+        "Importar dados de outro computador?",
+        "Os dados deste computador serão substituídos pelos do arquivo. Antes disso, uma cópia de segurança dos dados atuais é salva automaticamente.",
+        "Escolher arquivo…",
+      ))
+    )
+      return;
+    const m = await run("transfer-in", () => api.maintenance.importBackup());
+    if (m) reloadWithMessage(`Dados importados (exportados em ${formatDateTime(m.created_at)}): ${summary(m)}.`);
   }
 
   const RESTORE_MSG =
@@ -128,6 +147,7 @@
     if (b.kind === "auto") return "Cópia automática diária";
     if (b.name.startsWith("antes-de-restaurar")) return "Antes de restaurar um backup";
     if (b.name.startsWith("antes-de-limpar")) return "Antes de apagar os dados";
+    if (b.name.startsWith("antes-de-atualizar")) return "Antes de atualizar o app";
     return "Cópia de segurança";
   }
 
@@ -184,11 +204,6 @@
         <input bind:value={firmName} maxlength="120" aria-invalid={!!nameError} />
         {#if nameError}<span class="err">{nameError}</span>{/if}
       </label>
-      <label>
-        OAB padrão
-        <input bind:value={defaultOab} placeholder="Ex.: SP 123.456" maxlength="20" />
-        <span class="hint">Usada como sugestão ao cadastrar advogados.</span>
-      </label>
       <fieldset>
         <legend>Logo</legend>
         <div class="logo-row">
@@ -218,6 +233,29 @@
     </section>
   </form>
 
+  <Advogados />
+
+  <section class="card form" aria-labelledby="tr-title">
+    <h2 id="tr-title">Levar para outro computador</h2>
+    <p class="muted intro">
+      Gera um único arquivo com <strong>todos</strong> os dados — clientes, processos, tarefas, financeiro, advogados,
+      configurações e logo. No outro computador, instale o LawCRM e use <strong>Importar dados…</strong>: o arquivo é
+      conferido e colocado na pasta certa automaticamente.
+    </p>
+    <div class="actions">
+      <button onclick={() => exportBackup(true)} disabled={!!busy || !hasData}>
+        {busy === "transfer" ? "Exportando…" : "Exportar todos os dados…"}
+      </button>
+      <button onclick={importTransfer} disabled={!!busy}>
+        {busy === "transfer-in" ? "Importando…" : "Importar dados…"}
+      </button>
+    </div>
+    <p class="muted small">
+      O arquivo contém dados pessoais dos clientes. Transporte-o com cuidado (pendrive próprio, não por e-mail aberto)
+      e apague-o depois de importar.
+    </p>
+  </section>
+
   <section class="card form" aria-labelledby="bk-title">
     <h2 id="bk-title">Backup</h2>
     <p class="muted intro">
@@ -237,7 +275,7 @@
       {/if}
     </div>
     <div class="actions">
-      <button onclick={exportBackup} disabled={!!busy}>{busy === "export" ? "Salvando…" : "Fazer backup…"}</button>
+      <button onclick={() => exportBackup()} disabled={!!busy}>{busy === "export" ? "Salvando…" : "Fazer backup…"}</button>
       <button onclick={importBackup} disabled={!!busy}>{busy === "import" ? "Restaurando…" : "Restaurar de um arquivo…"}</button>
     </div>
 
@@ -286,7 +324,7 @@
       <div class="row">
         <div>
           <strong>Dados de demonstração</strong>
-          <p class="muted small">10 clientes, 12 processos, 15 tarefas e um ano de lançamentos fictícios para explorar o app.</p>
+          <p class="muted small">3 advogados, 10 clientes, 16 processos, 15 tarefas e um ano de lançamentos fictícios para explorar o app.</p>
         </div>
         <button onclick={seed} disabled={!!busy}>{busy === "seed" ? "Carregando…" : "Carregar exemplos"}</button>
       </div>

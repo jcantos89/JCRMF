@@ -3,6 +3,7 @@
   let { name, size = 18 }: { name: string; size?: number } = $props();
   const paths: Record<string, string> = {
     home: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10",
+    copy: "M9 9h11v11H9zM5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1",
     users: "M16 20v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 10a4 4 0 100-8 4 4 0 000 8zM22 20v-2a4 4 0 00-3-3.87M16 2.13a4 4 0 010 7.75",
     scale: "M12 3v18M7 21h10M4 7h16M4 7l-3 7a3.5 3.5 0 006 0L4 7zM20 7l-3 7a3.5 3.5 0 006 0l-3-7",
     check: "M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9",

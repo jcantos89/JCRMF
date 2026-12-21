@@ -1,6 +1,7 @@
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::db::clients::{self, Client, ClientDetail, ClientFilter, ClientInput, ClientListItem};
+use crate::domain::qualification::Qualification;
 use crate::error::AppResult;
 use crate::AppState;
 
@@ -51,4 +52,21 @@ pub fn clients_delete(state: State<'_, AppState>, id: i64) -> AppResult<()> {
     clients::delete(&*state.db.conn()?, id)?;
     tracing::info!(id, "cliente excluído");
     Ok(())
+}
+
+/// Gera a qualificação completa do cliente e copia para a área de transferência.
+#[tauri::command]
+pub fn clients_qualification_copy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> AppResult<Qualification> {
+    let q = clients::qualification(&*state.db.conn()?, id)?;
+    super::copy_to_clipboard(&app, q.text.clone())?;
+    tracing::info!(
+        id,
+        faltando = q.missing.len(),
+        "qualificação do cliente copiada"
+    );
+    Ok(q)
 }

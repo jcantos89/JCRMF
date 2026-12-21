@@ -13,6 +13,7 @@ pub struct Case {
     pub id: i64,
     pub client_id: i64,
     pub client_name: String,
+    pub kind: String,
     pub number: Option<String>,
     pub court: Option<String>,
     pub area: String,
@@ -29,6 +30,9 @@ pub struct Case {
 #[derive(Debug, Deserialize, Default, Clone)]
 pub struct CaseInput {
     pub client_id: i64,
+    /// "Judicial" (padrão) ou "Extrajudicial"
+    #[serde(default)]
+    pub kind: Option<String>,
     pub number: Option<String>,
     pub court: Option<String>,
     pub area: String,
@@ -53,6 +57,7 @@ pub struct CaseFilter {
 #[derive(Debug, Serialize)]
 pub struct CaseListItem {
     pub id: i64,
+    pub kind: String,
     pub number: Option<String>,
     pub client_id: i64,
     pub client_name: String,
@@ -127,21 +132,43 @@ pub fn validate(conn: &Connection, input: CaseInput) -> AppResult<CaseInput> {
         return Err(AppError::validation("Status inválido."));
     }
 
-    let number = clean(input.number)
-        .map(|n| cnj::digits(&n))
-        .filter(|n| !n.is_empty());
-    if let Some(n) = &number {
-        if n.len() != 20 {
-            return Err(AppError::validation(
-                "Número CNJ incompleto: são 20 dígitos (NNNNNNN-DD.AAAA.J.TR.OOOO).",
-            ));
-        }
-        if !cnj::is_valid(n) {
-            return Err(AppError::validation(
-                "Número CNJ inválido: os dígitos verificadores não conferem.",
-            ));
-        }
+    let kind = input
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .unwrap_or("Judicial")
+        .to_string();
+    if !legal::CASE_KINDS.contains(&kind.as_str()) {
+        return Err(AppError::validation("Escolha judicial ou extrajudicial."));
     }
+    let number = if kind == "Judicial" {
+        let number = clean(input.number)
+            .map(|n| cnj::digits(&n))
+            .filter(|n| !n.is_empty());
+        if let Some(n) = &number {
+            if n.len() != 20 {
+                return Err(AppError::validation(
+                    "Número CNJ incompleto: são 20 dígitos (NNNNNNN-DD.AAAA.J.TR.OOOO).",
+                ));
+            }
+            if !cnj::is_valid(n) {
+                return Err(AppError::validation(
+                    "Número CNJ inválido: os dígitos verificadores não conferem.",
+                ));
+            }
+        }
+        number
+    } else {
+        // extrajudicial/administrativo: protocolo, SEI, livro/folha do cartório… texto livre
+        let number = clean(input.number);
+        if number.as_ref().is_some_and(|n| n.chars().count() > 60) {
+            return Err(AppError::validation(
+                "Número/protocolo muito longo (máx. 60 caracteres).",
+            ));
+        }
+        number
+    };
 
     if let Some(v) = input.value_claim {
         if v < 0 {
@@ -180,6 +207,7 @@ pub fn validate(conn: &Connection, input: CaseInput) -> AppResult<CaseInput> {
 
     Ok(CaseInput {
         client_id: input.client_id,
+        kind: Some(kind),
         number,
         court: clean(input.court),
         area: input.area,
@@ -222,7 +250,7 @@ fn ensure_unique_number(
 
 const CASE_SELECT: &str =
     "SELECT c.id, c.client_id, cl.name, c.number, c.court, c.area, c.status, c.opposing_party,
-        c.value_claim, c.opened_at, c.closed_at, c.notes, c.lawyer_id, l.name
+        c.value_claim, c.opened_at, c.closed_at, c.notes, c.lawyer_id, l.name, c.kind
      FROM cases c JOIN clients cl ON cl.id = c.client_id LEFT JOIN lawyers l ON l.id = c.lawyer_id";
 
 fn map_case(r: &Row<'_>) -> rusqlite::Result<Case> {
@@ -241,6 +269,7 @@ fn map_case(r: &Row<'_>) -> rusqlite::Result<Case> {
         notes: r.get(11)?,
         lawyer_id: r.get(12)?,
         lawyer_name: r.get(13)?,
+        kind: r.get(14)?,
     })
 }
 
@@ -253,31 +282,8 @@ pub fn create(conn: &Connection, input: CaseInput) -> AppResult<Case> {
     ensure_unique_number(conn, &c.number, None)?;
     conn.execute(
         "INSERT INTO cases (client_id, number, court, area, status, opposing_party, value_claim, opened_at,
-                            closed_at, notes, lawyer_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        params![
-            c.client_id,
-            c.number,
-            c.court,
-            c.area,
-            c.status,
-            c.opposing_party,
-            c.value_claim,
-            c.opened_at,
-            c.closed_at,
-            c.notes,
-            c.lawyer_id
-        ],
-    )?;
-    get(conn, conn.last_insert_rowid())
-}
-
-pub fn update(conn: &Connection, id: i64, input: CaseInput) -> AppResult<Case> {
-    let c = validate(conn, input)?;
-    ensure_unique_number(conn, &c.number, Some(id))?;
-    let n = conn.execute(
-        "UPDATE cases SET client_id=?1, number=?2, court=?3, area=?4, status=?5, opposing_party=?6, value_claim=?7,
-                opened_at=?8, closed_at=?9, notes=?10, lawyer_id=?11 WHERE id=?12",
+                            closed_at, notes, lawyer_id, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             c.client_id,
             c.number,
@@ -290,7 +296,32 @@ pub fn update(conn: &Connection, id: i64, input: CaseInput) -> AppResult<Case> {
             c.closed_at,
             c.notes,
             c.lawyer_id,
-            id
+            c.kind
+        ],
+    )?;
+    get(conn, conn.last_insert_rowid())
+}
+
+pub fn update(conn: &Connection, id: i64, input: CaseInput) -> AppResult<Case> {
+    let c = validate(conn, input)?;
+    ensure_unique_number(conn, &c.number, Some(id))?;
+    let n = conn.execute(
+        "UPDATE cases SET client_id=?1, number=?2, court=?3, area=?4, status=?5, opposing_party=?6, value_claim=?7,
+                opened_at=?8, closed_at=?9, notes=?10, lawyer_id=?11, kind=?13 WHERE id=?12",
+        params![
+            c.client_id,
+            c.number,
+            c.court,
+            c.area,
+            c.status,
+            c.opposing_party,
+            c.value_claim,
+            c.opened_at,
+            c.closed_at,
+            c.notes,
+            c.lawyer_id,
+            id,
+            c.kind
         ],
     )?;
     if n == 0 {
@@ -304,6 +335,7 @@ pub fn set_status(conn: &Connection, id: i64, status: &str) -> AppResult<Case> {
     let current = get(conn, id)?;
     let input = CaseInput {
         client_id: current.client_id,
+        kind: Some(current.kind),
         number: current.number,
         court: current.court,
         area: current.area,
@@ -365,7 +397,8 @@ pub fn list(conn: &Connection, f: &CaseFilter) -> AppResult<Vec<CaseListItem>> {
         "SELECT c.id, c.number, c.client_id, cl.name, c.area, c.status, c.court, c.opposing_party, c.value_claim,
                 c.opened_at, l.name,
                 (SELECT MAX(date) FROM case_events e WHERE e.case_id = c.id),
-                (SELECT COUNT(*) FROM tasks t WHERE t.case_id = c.id AND t.status <> 'Concluída')
+                (SELECT COUNT(*) FROM tasks t WHERE t.case_id = c.id AND t.status <> 'Concluída'),
+                c.kind
          FROM cases c
          JOIN clients cl ON cl.id = c.client_id
          LEFT JOIN lawyers l ON l.id = c.lawyer_id
@@ -374,7 +407,7 @@ pub fn list(conn: &Connection, f: &CaseFilter) -> AppResult<Vec<CaseListItem>> {
            AND (?3 IS NULL OR c.lawyer_id = ?3)
            AND (?4 IS NULL OR c.client_id = ?4)
            AND (cl.name LIKE ?5 ESCAPE '\\' OR c.opposing_party LIKE ?5 ESCAPE '\\' OR c.court LIKE ?5 ESCAPE '\\'
-                OR c.number LIKE ?6)
+                OR c.number LIKE ?6 OR c.number LIKE ?5 ESCAPE '\\')
          ORDER BY (c.status IN ('Ativo','Suspenso')) DESC, c.opened_at DESC, c.id DESC
          LIMIT 2000",
     )?;
@@ -395,6 +428,7 @@ pub fn list(conn: &Connection, f: &CaseFilter) -> AppResult<Vec<CaseListItem>> {
                 lawyer_name: r.get(10)?,
                 last_event_date: r.get(11)?,
                 open_tasks: r.get(12)?,
+                kind: r.get(13)?,
             })
         },
     )?;
@@ -793,5 +827,62 @@ mod tests {
         .unwrap();
         assert!(delete(&c, k.id).is_err());
         assert_eq!(detail(&c, k.id).unwrap().finance.received, 1000);
+    }
+
+    #[test]
+    fn extrajudicial_accepts_free_number_and_new_areas() {
+        let db = setup();
+        let c = db.conn().unwrap();
+        let k = create(
+            &c,
+            CaseInput {
+                kind: Some("Extrajudicial".into()),
+                number: Some("  SEI  23000.012345/2026-11 ".into()),
+                area: "Administrativo".into(),
+                ..input()
+            },
+        )
+        .unwrap();
+        assert_eq!(k.kind, "Extrajudicial");
+        assert_eq!(k.number.as_deref(), Some("SEI 23000.012345/2026-11"));
+        // o mesmo texto num processo judicial é rejeitado (exige CNJ)
+        assert!(create(
+            &c,
+            CaseInput {
+                number: Some("SEI 999".into()),
+                ..input()
+            }
+        )
+        .is_err());
+        for area in ["Ambiental", "Fazenda Pública", "JEC", "JEFAZ"] {
+            let k = create(
+                &c,
+                CaseInput {
+                    number: None,
+                    area: area.into(),
+                    ..input()
+                },
+            )
+            .unwrap();
+            assert_eq!((k.area.as_str(), k.kind.as_str()), (area, "Judicial"));
+        }
+        assert!(create(
+            &c,
+            CaseInput {
+                kind: Some("Arbitral".into()),
+                ..input()
+            }
+        )
+        .is_err());
+        // a busca encontra o protocolo extrajudicial
+        let found = list(
+            &c,
+            &CaseFilter {
+                query: Some("23000.012345".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1);
     }
 }

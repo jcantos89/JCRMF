@@ -4,9 +4,9 @@
   import CaseForm from "../lib/components/CaseForm.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import Icon from "../lib/components/Icon.svelte";
-  import { maskCNJ } from "../lib/documents";
+  import { formatCaseNumber } from "../lib/documents";
   import { formatBRL, formatDate, relativeDays } from "../lib/format";
-  import { AREAS, CASE_STATUSES } from "../lib/legal";
+  import { AREAS, CASE_STATUSES, areaLabel } from "../lib/legal";
   import { router } from "../lib/router.svelte";
   import { toast } from "../lib/toast.svelte";
   import { ui } from "../lib/ui.svelte";
@@ -92,7 +92,7 @@
       </div>
       <select bind:value={area} aria-label="Área" class="sel">
         <option value={null}>Todas as áreas</option>
-        {#each AREAS as a (a)}<option value={a}>{a}</option>{/each}
+        {#each AREAS as a (a)}<option value={a}>{areaLabel(a)}</option>{/each}
       </select>
       {#if lawyers.length}
         <select bind:value={lawyerId} aria-label="Advogado" class="sel">
@@ -130,10 +130,10 @@
             {#each rows as k (k.id)}
               <tr onclick={() => router.go("processos", k.id)}>
                 <td>
-                  <a href={`#/processos/${k.id}`} class="num-link mono">{k.number ? maskCNJ(k.number) : "Sem número"}</a>
+                  <a href={`#/processos/${k.id}`} class="num-link mono">{k.number ? formatCaseNumber(k.number) : k.kind === "Judicial" ? "Sem número" : "Extrajudicial"}</a>
                   <div class="sub muted">{k.client_name}{k.lawyer_name ? ` · ${k.lawyer_name}` : ""}</div>
                 </td>
-                <td>{k.area}</td>
+                <td>{k.area}{#if k.kind === "Extrajudicial"}<span class="muted small">{" "}· extrajudicial</span>{/if}</td>
                 <td class="opp">{k.opposing_party ?? "—"}</td>
                 <td>
                   {#if k.last_event_date}

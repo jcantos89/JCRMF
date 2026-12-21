@@ -187,6 +187,20 @@ fn safety_copy(conn: &Connection, paths: &AppPaths, what: &str) -> AppResult<Opt
     Ok(Some(info.file_name))
 }
 
+/// Antes de o app migrar um banco de uma versão anterior, guarda uma cópia dele como estava
+/// (`antes-de-atualizar-…zip`). Sem banco, banco vazio ou já atualizado: não faz nada.
+pub fn before_upgrade(paths: &AppPaths) -> AppResult<Option<String>> {
+    if !paths.db_file.exists() {
+        return Ok(None);
+    }
+    let conn = Connection::open(&paths.db_file)?;
+    let version = migrations::schema_version(&conn)?;
+    if version == 0 || version >= migrations::LATEST {
+        return Ok(None);
+    }
+    safety_copy(&conn, paths, "atualizar")
+}
+
 /// Restaura `src` por cima dos dados atuais (com cópia de segurança antes).
 pub fn restore_from(db: &Db, paths: &AppPaths, src: &Path) -> AppResult<Manifest> {
     let (manifest, tmp) = read_backup(src, &paths.backups_dir)?;
@@ -461,6 +475,29 @@ mod tests {
         assert_eq!(names.len(), KEEP_AUTO);
         assert!(!names.contains(&"auto-2026-12-01.zip".to_string()));
         assert!(names.contains(&"auto-2026-12-09.zip".to_string()));
+    }
+
+    #[test]
+    fn copy_before_upgrading_an_old_database() {
+        let (_db, paths) = setup("upgrade");
+        drop(_db);
+        let _ = std::fs::remove_file(&paths.db_file);
+        assert!(before_upgrade(&paths).unwrap().is_none(), "sem banco");
+        {
+            let mut c = Connection::open(&paths.db_file).unwrap();
+            migrations::MIGRATIONS.to_version(&mut c, 1).unwrap();
+            c.execute_batch("INSERT INTO clients (kind, name) VALUES ('PF', 'Ana');")
+                .unwrap();
+        }
+        let name = before_upgrade(&paths).unwrap().expect("cópia criada");
+        assert!(name.starts_with("antes-de-atualizar-"));
+        let (m, _tmp) =
+            read_backup(&local_path(&paths, &name).unwrap(), &paths.backups_dir).unwrap();
+        assert_eq!((m.schema_version, m.counts.clients), (1, 1));
+        // depois de migrar, não copia de novo
+        let db = Db::open(&paths.db_file).unwrap();
+        drop(db);
+        assert!(before_upgrade(&paths).unwrap().is_none());
     }
 
     #[test]

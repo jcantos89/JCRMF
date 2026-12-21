@@ -83,3 +83,9 @@ export const UFS = [
   "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR",
   "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
 ] as const;
+
+/** Exibe o número do processo: CNJ (20 dígitos) com máscara; protocolo extrajudicial como foi digitado. */
+export function formatCaseNumber(n: string | null | undefined): string {
+  if (!n) return "";
+  return /^\d{20}$/.test(n) ? maskCNJ(n) : n;
+}

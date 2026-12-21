@@ -6,3 +6,4 @@ pub mod documents;
 pub mod finance;
 pub mod legal;
 pub mod money;
+pub mod qualification;

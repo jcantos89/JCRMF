@@ -1,6 +1,7 @@
 <script lang="ts">
   // Formulário de cliente usado dentro do SlideOver (criar e editar).
-  import { api, errorMessage, type Client, type ClientInput, type PersonKind } from "../api";
+  import { api, errorMessage, type Client, type ClientInput, type PersonKind, type Sex } from "../api";
+  import { MARITAL, NATIONALITIES } from "../legal";
   import {
     isValidCNPJ, isValidCPF, maskCEP, maskDoc, maskPhone, normalizeDoc, onlyDigits, UFS,
   } from "../documents";
@@ -24,10 +25,17 @@
     city: string;
     state: string;
     notes: string;
+    sex: Sex | "";
+    nationality: string;
+    marital_status: string;
+    profession: string;
+    rg: string;
+    rg_issuer: string;
   };
 
   const empty = (): Fields => ({
     kind: "PF", name: "", doc: "", email: "", phone: "", cep: "", address: "", city: "", state: "", notes: "",
+    sex: "", nationality: "brasileiro", marital_status: "", profession: "", rg: "", rg_issuer: "",
   });
 
   let f = $state<Fields>(empty());
@@ -51,6 +59,12 @@
           city: c.city ?? "",
           state: c.state ?? "",
           notes: c.notes ?? "",
+          sex: c.sex ?? "",
+          nationality: c.nationality ?? (c.kind === "PF" ? "brasileiro" : ""),
+          marital_status: c.marital_status ?? "",
+          profession: c.profession ?? "",
+          rg: c.rg ?? "",
+          rg_issuer: c.rg_issuer ?? "",
         }
       : empty();
     errors = {};
@@ -107,6 +121,16 @@
       city: f.city.trim() || null,
       state: f.state || null,
       notes: f.notes.trim() || null,
+      ...(f.kind === "PF"
+        ? {
+            sex: f.sex || null,
+            nationality: f.nationality.trim() || null,
+            marital_status: f.marital_status || null,
+            profession: f.profession.trim() || null,
+            rg: f.rg.trim() || null,
+            rg_issuer: f.rg_issuer.trim().toUpperCase() || null,
+          }
+        : { sex: null, nationality: null, marital_status: null, profession: null, rg: null, rg_issuer: null }),
     };
     saving = true;
     try {
@@ -147,6 +171,58 @@
       {#if shown.doc}<span class="err">{shown.doc}</span>
       {:else if f.kind === "PJ"}<span class="hint">Aceita o novo CNPJ alfanumérico.</span>{/if}
     </label>
+
+    {#if f.kind === "PF"}
+      <fieldset>
+        <legend>Qualificação</legend>
+        <div class="row">
+          <div class="field">
+            <span id="cf-sex-l">Sexo</span>
+            <div class="seg small" role="radiogroup" aria-labelledby="cf-sex-l">
+              <button type="button" role="radio" aria-checked={f.sex === "M"} class={{ on: f.sex === "M" }}
+                onclick={() => (f.sex = "M")}>Masculino</button>
+              <button type="button" role="radio" aria-checked={f.sex === "F"} class={{ on: f.sex === "F" }}
+                onclick={() => (f.sex = "F")}>Feminino</button>
+            </div>
+          </div>
+          <label>
+            Estado civil
+            <select bind:value={f.marital_status}>
+              <option value="">—</option>
+              {#each MARITAL as [key, m, fem] (key)}
+                <option value={key}>{f.sex === "F" ? fem : f.sex === "M" ? m : m === fem ? m : `${m}/${fem}`}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>
+            Nacionalidade
+            <input bind:value={f.nationality} list="cf-nationalities" maxlength="40" autocomplete="off" />
+            <datalist id="cf-nationalities">
+              {#each NATIONALITIES as n (n)}<option value={n}></option>{/each}
+            </datalist>
+            <span class="hint">No masculino; o app ajusta para o feminino.</span>
+          </label>
+          <label>
+            Profissão
+            <input bind:value={f.profession} maxlength="80" placeholder={f.sex === "F" ? "Ex.: professora" : "Ex.: engenheiro"} />
+            <span class="hint">Como deve sair na peça.</span>
+          </label>
+        </div>
+        <div class="row rg">
+          <label>
+            RG
+            <input bind:value={f.rg} maxlength="30" placeholder="00.000.000-0" />
+          </label>
+          <label>
+            Órgão emissor
+            <input value={f.rg_issuer} oninput={(e) => (f.rg_issuer = e.currentTarget.value = e.currentTarget.value.toUpperCase())}
+              maxlength="20" placeholder="SSP/SP" />
+          </label>
+        </div>
+      </fieldset>
+    {/if}
 
     <div class="row">
       <label>
@@ -192,8 +268,9 @@
     </fieldset>
 
     <label>
-      Observações
+      Observações internas
       <textarea bind:value={f.notes} rows="3" maxlength="2000"></textarea>
+      <span class="hint">Só para o escritório — não entram na qualificação.</span>
     </label>
   </form>
 
@@ -211,9 +288,12 @@
   .seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: var(--radius); padding: 3px; gap: 3px; }
   .seg button { border: none; justify-content: center; padding: 0.4rem; background: transparent; }
   .seg button.on { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; align-items: start; }
   .row.cep { grid-template-columns: 9.5rem 1fr; }
   .row.city { grid-template-columns: 1fr 5.5rem; }
+  .row.rg { grid-template-columns: 1fr 9rem; }
+  .field { display: grid; gap: 0.3rem; font-size: 0.9rem; font-weight: 500; }
+  .seg.small button { padding: 0.3rem; font-size: 0.88rem; }
   fieldset { border: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
   legend { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); font-weight: 600; margin-bottom: 0.5rem; }
   .req { color: var(--danger); }

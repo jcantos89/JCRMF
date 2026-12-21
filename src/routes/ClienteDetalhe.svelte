@@ -9,8 +9,9 @@
   import ClientForm from "../lib/components/ClientForm.svelte";
   import Icon from "../lib/components/Icon.svelte";
   import { confirmDestructive } from "../lib/confirm.svelte";
-  import { formatDoc, maskCEP, maskCNJ, maskPhone } from "../lib/documents";
+  import { formatDoc, maskCEP, formatCaseNumber, maskPhone } from "../lib/documents";
   import { formatBRL, formatDate, todayISO } from "../lib/format";
+  import { maritalLabel, nationalityLabel } from "../lib/legal";
   import { router } from "../lib/router.svelte";
   import { toast } from "../lib/toast.svelte";
   import { ui } from "../lib/ui.svelte";
@@ -104,6 +105,19 @@
     }
   }
 
+  async function copyQualification() {
+    try {
+      const q = await api.clients.copyQualification(id);
+      if (q.missing.length) {
+        toast(`Qualificação copiada, mas faltam no cadastro: ${q.missing.join(", ")}.`, "info", 7000);
+      } else {
+        toast("Qualificação copiada. É só colar na peça (Ctrl+V).");
+      }
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
   async function remove() {
     if (!data) return;
     const ok = await confirmDestructive(
@@ -170,6 +184,9 @@
       <div class="actions">
         <button class="ghost danger-text" onclick={remove}>Excluir</button>
         <button onclick={toggleArchive}>{c.archived ? "Reativar" : "Arquivar"}</button>
+        <button onclick={copyQualification} title="Copia a qualificação completa para colar em petições">
+          <Icon name="copy" size={15} /> Copiar qualificação
+        </button>
         <button class="primary" onclick={() => (editOpen = true)} aria-keyshortcuts="Control+E" title="Editar (Ctrl+E)">Editar</button>
       </div>
     </div>
@@ -186,7 +203,18 @@
               {#if c.cep}<span class="muted"> · CEP {maskCEP(c.cep)}</span>{/if}
             {:else}—{/if}
           </dd>
-          {#if c.notes}<dt>Observações</dt><dd class="notes">{c.notes}</dd>{/if}
+          {#if c.kind === "PF"}
+            <dt>Qualificação</dt>
+            <dd>
+              {[
+                c.nationality ? nationalityLabel(c.nationality, c.sex) : null,
+                maritalLabel(c.marital_status, c.sex) || null,
+                c.profession,
+              ].filter(Boolean).join(", ") || "—"}
+              {#if c.rg}<span class="muted"> · RG {c.rg}{c.rg_issuer ? ` ${c.rg_issuer}` : ""}</span>{/if}
+            </dd>
+          {/if}
+          {#if c.notes}<dt>Observações internas</dt><dd class="notes">{c.notes}</dd>{/if}
         </dl>
       </section>
 
@@ -220,7 +248,7 @@
             {#each data.cases as k (k.id)}
               <li>
                 <a class="grow case-link" href={`#/processos/${k.id}`}>
-                  <div class="mono">{k.number ? maskCNJ(k.number) : "Sem número"}</div>
+                  <div class="mono">{k.number ? formatCaseNumber(k.number) : "Sem número"}</div>
                   <div class="sub muted">{k.area} · {k.court ?? "—"}{k.opposing_party ? ` · × ${k.opposing_party}` : ""}</div>
                 </a>
                 <Badge label={k.status} />

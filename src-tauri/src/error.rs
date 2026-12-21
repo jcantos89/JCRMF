@@ -78,6 +78,22 @@ struct Wire<'a> {
     message: String,
 }
 
+impl AppError {
+    /// Mensagem mostrada ao usuário; detalha alguns erros de arquivo comuns.
+    fn user_message(&self) -> String {
+        if let Self::Io(e) = self {
+            match e.kind() {
+                std::io::ErrorKind::NotFound => return "Arquivo ou pasta não encontrado.".into(),
+                std::io::ErrorKind::PermissionDenied => {
+                    return "Sem permissão para acessar o arquivo ou a pasta.".into()
+                }
+                _ => {}
+            }
+        }
+        self.to_string()
+    }
+}
+
 impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         // Erros internos são logados aqui, uma única vez, na fronteira.
@@ -87,7 +103,7 @@ impl Serialize for AppError {
         }
         Wire {
             code: self.code(),
-            message: self.to_string(),
+            message: self.user_message(),
         }
         .serialize(s)
     }

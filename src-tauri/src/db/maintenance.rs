@@ -28,12 +28,16 @@ pub struct Counts {
     pub cases: i64,
     pub tasks: i64,
     pub transactions: i64,
+    /// Ausente em backups da versão 0.1.0.
+    #[serde(default)]
+    pub lawyers: i64,
 }
 
 pub fn counts(conn: &Connection) -> AppResult<Counts> {
     Ok(conn.query_row(
         "SELECT (SELECT COUNT(*) FROM clients), (SELECT COUNT(*) FROM cases),
-                (SELECT COUNT(*) FROM tasks), (SELECT COUNT(*) FROM transactions)",
+                (SELECT COUNT(*) FROM tasks), (SELECT COUNT(*) FROM transactions),
+                (SELECT COUNT(*) FROM lawyers)",
         [],
         |r| {
             Ok(Counts {
@@ -41,6 +45,7 @@ pub fn counts(conn: &Connection) -> AppResult<Counts> {
                 cases: r.get(1)?,
                 tasks: r.get(2)?,
                 transactions: r.get(3)?,
+                lawyers: r.get(4)?,
             })
         },
     )?)

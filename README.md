@@ -7,7 +7,9 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 8 (Empacotamento)** concluída — AppImage e instalador NSIS gerados e testados no CI (Arch limpo e Windows), release com checksums a partir de tags.
+> Status: **Fase 9 (Cadastros e qualificação)** concluída, rumo à versão 0.1.1 — qualificação completa de clientes e
+> advogados copiada para a área de transferência, processos extrajudiciais e novas áreas, advogados responsáveis
+> em Configurações, exportar/importar todos os dados para outro computador.
 > Veja [Roadmap](#roadmap).
 
 ---
@@ -80,11 +82,52 @@ Em **Configurações → Backup**:
 - **Restaurar de um arquivo…** valida o .zip (integridade do SQLite, tabelas esperadas, versão do esquema não
   mais nova que a do app) antes de substituir os dados. Backups de versões antigas são migrados na hora.
 - **Cópias de segurança locais** em `backups/`: uma automática por dia ao abrir o app (guarda 7) e uma antes de
-  cada restauração ou limpeza (guarda 10). Qualquer uma pode ser restaurada pela mesma tela.
+  cada restauração, limpeza ou atualização do app que mude a estrutura do banco (guarda 10). Qualquer uma pode
+  ser restaurada pela mesma tela.
 - **Zona de perigo:** *Recomeçar com dados de exemplo* e *Apagar todos os dados* — ambas pedem confirmação,
-  salvam uma cópia de segurança antes e mantêm as configurações do escritório (nome, OAB, cor, logo).
+  salvam uma cópia de segurança antes e mantêm as configurações do escritório (nome, cor, logo).
 
 As cópias locais protegem contra erros, não contra perda ou defeito do computador: guarde backups fora dele.
+
+### Levar os dados para outro computador
+
+Em **Configurações → Levar para outro computador**:
+
+1. No computador de origem, **Exportar todos os dados…** gera `lawcrm-dados-completos-AAAA-MM-DD.zip`
+   (clientes, processos, tarefas, financeiro, advogados, configurações e logo).
+2. No computador de destino, instale o LawCRM e use **Importar dados…** (também na tela inicial, quando o app
+   está vazio). O arquivo é conferido e os dados vão para a pasta certa automaticamente; se já houver dados,
+   o app pede confirmação e salva uma cópia de segurança antes.
+
+O arquivo é o mesmo formato do backup e contém dados pessoais: transporte-o com cuidado e apague-o depois.
+
+## Qualificação para peças
+
+- **Clientes (pessoa física):** sexo, estado civil, nacionalidade, profissão, RG e órgão emissor, além de CPF,
+  endereço, e-mail e telefone. O botão **Copiar qualificação** na ficha do cliente copia, por exemplo:
+  > Ana Beatriz Costa, brasileira, em união estável, enfermeira, inscrita no CPF n.º 345.678.912-28, portadora do
+  > RG n.º 14.359.656-2 DETRAN/RJ, residente e domiciliada na Rua Exemplo, 174, Rio de Janeiro/RJ, CEP 20040-002,
+  > endereço eletrônico ana.costa@email.com, telefone (21) 99876-5432.
+
+  Gênero (inscrito/inscrita, portador/portadora, domiciliado/domiciliada, brasileiro/brasileira, casado/casada)
+  segue o campo Sexo; sem ele, sai "inscrito(a)". Dados que faltam são omitidos e o app avisa quais são.
+  Pessoa jurídica sai como "pessoa jurídica de direito privado, inscrita no CNPJ sob o n.º …, com sede na …".
+  As **observações internas** nunca entram na qualificação.
+- **Advogados** (Configurações → Advogados; todos os campos obrigatórios): nome completo, OAB/UF, sexo, estado civil,
+  endereço do escritório e e-mail. **Copiar qualificação** (também na ficha do processo, no responsável):
+  > Camila Nogueira Pires, brasileira, divorciada, inscrita na OAB n.º 198.443/RJ, com endereço profissional na
+  > Rua Boa Vista, 254, 9º andar, Centro, São Paulo/SP, CEP 01014-000, endereço eletrônico camila@exemplo.adv.br,
+  > onde recebe intimações.
+
+  Advogados vindos da versão 0.1.0 aparecem como "cadastro incompleto" até serem editados. Um advogado com
+  processos pode ser desativado (sai das listas de escolha), mas não excluído.
+
+## Processos judiciais e extrajudiciais
+
+Cada processo é **judicial** (número CNJ validado, opcional antes da distribuição) ou **extrajudicial**
+(número/protocolo livre, órgão ou cartório). Áreas: Cível, Trabalhista, Criminal, Tributário, Família,
+Previdenciário, Empresarial, Consumidor, Ambiental, Fazenda Pública, JEC (Juizado Especial Cível),
+JEFAZ (Juizado Especial da Fazenda Pública), Administrativo.
 
 ---
 
@@ -222,4 +265,8 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 5. ✅ Financeiro (contas e saldos, lançamentos previstos/realizados, categorias, resumo do período, resultado por cliente/processo)
 6. ✅ Dashboard (tarefas de hoje/atrasadas, vencimentos com baixa, saldo em contas, andamentos recentes, receitas × despesas em 12 meses)
 7. ✅ Configurações (logo, backup/restauração .zip com validação, cópias automáticas, abrir pasta de dados, recomeçar/apagar)
-8. ✅ Empacotamento e release (AppImage + NSIS, testes de fumaça em Arch limpo e Windows, CI, release por tag)
+8. ✅ Empacotamento e release (AppImage + NSIS, testes de fumaça em Arch limpo e Windows, CI, release por tag) — **v0.1.0**
+9. ✅ Cadastros e qualificação (qualificação de clientes e advogados, advogados em Configurações, processos extrajudiciais e novas áreas, exportar/importar todos os dados)
+10. ⏳ Lembretes de tarefas com notificação do sistema e modo bandeja
+11. ⏳ Financeiro: contratos à vista/parcelados, NFS-e, aviso de cobrança, exportação XML e CSV do Carnê-Leão
+12. ⏳ Versão 0.1.1

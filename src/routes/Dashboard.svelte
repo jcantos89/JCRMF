@@ -9,7 +9,7 @@
   import TaskItem from "../lib/components/TaskItem.svelte";
   import TransactionForm from "../lib/components/TransactionForm.svelte";
   import { greeting, monthLong } from "../lib/chart";
-  import { maskCNJ } from "../lib/documents";
+  import { formatCaseNumber } from "../lib/documents";
   import { isOverdue, settledStatus, signed } from "../lib/finance";
   import { fin } from "../lib/finance-state.svelte";
   import { formatBRL, formatDate, relativeDays } from "../lib/format";
@@ -92,7 +92,10 @@
       <EmptyState icon="home" title="Bem-vindo ao LawCRM"
         text="Comece cadastrando seu primeiro cliente (Ctrl+N). Se quiser só explorar, carregue os dados de exemplo em Configurações."
         action="Cadastrar cliente" onaction={() => { router.go("clientes"); ui.requestNew("clientes"); }} />
-      <p class="center"><button class="ghost linkish" onclick={() => router.go("configuracoes")}>Carregar dados de exemplo →</button></p>
+      <p class="center">
+        <button class="ghost linkish" onclick={() => router.go("configuracoes")}>Carregar dados de exemplo →</button>
+        <button class="ghost linkish" onclick={() => router.go("configuracoes")}>Trazer dados de outro computador →</button>
+      </p>
     </div>
   {:else if data}
     <div class="kpis">
@@ -194,7 +197,7 @@
                   <a href={`#/processos/${e.case_id}`}>
                     <span class="meta muted">{formatDate(e.date)} · {e.kind}</span>
                     <span class="desc">{e.description}</span>
-                    <span class="case muted">{e.client_name}{e.case_number ? ` · ${maskCNJ(e.case_number)}` : ""}</span>
+                    <span class="case muted">{e.client_name}{e.case_number ? ` · ${formatCaseNumber(e.case_number)}` : ""}</span>
                   </a>
                 </li>
               {/each}

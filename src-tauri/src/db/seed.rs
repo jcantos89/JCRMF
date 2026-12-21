@@ -55,13 +55,9 @@ fn d(today: NaiveDate, offset_days: i64) -> String {
         .to_string()
 }
 
+/// Há algo cadastrado (clientes, processos, tarefas, lançamentos ou advogados)?
 pub fn has_data(conn: &Connection) -> AppResult<bool> {
-    let n: i64 = conn.query_row(
-        "SELECT (SELECT COUNT(*) FROM clients) + (SELECT COUNT(*) FROM transactions)",
-        [],
-        |r| r.get(0),
-    )?;
-    Ok(n > 0)
+    Ok(crate::db::maintenance::counts(conn)? != crate::db::maintenance::Counts::default())
 }
 
 pub fn seed_demo(conn: &mut Connection) -> AppResult<SeedReport> {
@@ -78,20 +74,40 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
     let mut rep = SeedReport::default();
 
     // ---- advogados
+    // (nome, OAB, UF, sexo, estado civil, e-mail)
+    let office = "Rua Boa Vista, 254, 9º andar, Centro, São Paulo/SP, CEP 01014-000";
     let lawyers = [
-        ("Dra. Helena Duarte", "SP 245.118", "helena@exemplo.adv.br"),
-        ("Dr. Rafael Moreira", "SP 312.907", "rafael@exemplo.adv.br"),
         (
-            "Dra. Camila Nogueira",
-            "RJ 198.443",
+            "Helena Duarte Carvalho",
+            "245.118",
+            "SP",
+            "F",
+            "casado",
+            "helena@exemplo.adv.br",
+        ),
+        (
+            "Rafael Moreira Lopes",
+            "312.907",
+            "SP",
+            "M",
+            "solteiro",
+            "rafael@exemplo.adv.br",
+        ),
+        (
+            "Camila Nogueira Pires",
+            "198.443",
+            "RJ",
+            "F",
+            "divorciado",
             "camila@exemplo.adv.br",
         ),
     ];
     let mut lawyer_ids = vec![];
-    for (name, oab, email) in lawyers {
+    for (name, oab, uf, sex, marital, email) in lawyers {
         tx.execute(
-            "INSERT INTO lawyers (name, oab, email) VALUES (?1, ?2, ?3)",
-            params![name, oab, email],
+            "INSERT INTO lawyers (name, oab, oab_uf, sex, marital_status, office_address, email)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![name, oab, uf, sex, marital, office, email],
         )?;
         lawyer_ids.push(tx.last_insert_rowid());
     }
@@ -216,8 +232,40 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
             "70040010",
         ),
     ];
+    // dados de qualificação das pessoas físicas, na mesma ordem: (sexo, nacionalidade, estado civil, profissão, órgão do RG)
+    let quali = [
+        ("F", "brasileiro", "casado", "professora", "SSP/SP"),
+        ("M", "brasileiro", "solteiro", "motorista", "SSP/SP"),
+        (
+            "F",
+            "brasileiro",
+            "uniao_estavel",
+            "enfermeira",
+            "DETRAN/RJ",
+        ),
+        ("M", "português", "casado", "comerciante", "SSP/MG"),
+        ("F", "brasileiro", "divorciado", "arquiteta", "SESP/PR"),
+        ("M", "brasileiro", "viuvo", "aposentado", "SSP/SP"),
+        (
+            "F",
+            "brasileiro",
+            "solteiro",
+            "analista de sistemas",
+            "SSP/RS",
+        ),
+    ];
     let mut client_ids = vec![];
     for (i, (kind, name, base, email, phone, city, uf, cep)) in clients.iter().enumerate() {
+        let q = quali.get(i).filter(|_| *kind == "PF");
+        let rg = q.map(|_| {
+            format!(
+                "{}.{:03}.{:03}-{}",
+                12 + i,
+                345 + i * 7,
+                678 - i * 11,
+                i % 10
+            )
+        });
         let doc = if *kind == "PF" {
             documents::cpf_from_base(base)
         } else {
@@ -225,8 +273,9 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
         };
         let email = (!email.is_empty()).then_some(*email);
         tx.execute(
-            "INSERT INTO clients (kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO clients (kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes, created_at,
+                                  sex, nationality, marital_status, profession, rg, rg_issuer)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 kind,
                 name,
@@ -239,6 +288,12 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
                 uf,
                 (i % 3 == 0).then_some("Cliente indicado por parceiro."),
                 format!("{}T09:00:00", d(today, -200 + i as i64 * 15)),
+                q.map(|q| q.0),
+                q.map(|q| q.1),
+                q.map(|q| q.2),
+                q.map(|q| q.3),
+                rg,
+                q.map(|q| q.4),
             ],
         )?;
         client_ids.push(tx.last_insert_rowid());
@@ -260,6 +315,8 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
         (7, "1002244", "5", "02", "0040", "TRT-2 — 40ª Vara do Trabalho de SP", "Trabalhista", "Ativo", "Ex-funcionário (reclamante)", 3_400_000, 45),
         (8, "5003344", "4", "04", "7200", "TRF-4 — 2ª Vara Federal de Florianópolis", "Tributário", "Ativo", "União Federal (Fazenda Nacional)", 54_000_000, 400),
         (9, "0705566", "8", "07", "0001", "TJDFT — 5ª Vara Cível de Brasília", "Cível", "Ativo", "Condomínio Solar", 9_800_000, 30),
+        (9, "0712233", "8", "07", "0015", "TJDFT — Vara do Meio Ambiente", "Ambiental", "Ativo", "Ministério Público do DF", 15_000_000, 75),
+        (5, "0009911", "8", "26", "0562", "TJSP — Juizado Especial Cível de Santos", "JEC", "Ativo", "Operadora Fone Fácil S.A.", 1_200_000, 40),
     ];
     let mut case_ids = vec![];
     let case_client: Vec<usize> = cases.iter().map(|c| c.0).collect();
@@ -304,6 +361,41 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
             )?;
             rep.events += 1;
         }
+    }
+    // procedimentos extrajudiciais: (cliente idx, protocolo, órgão/cartório, área, parte, aberto há N dias)
+    let extra = [
+        (
+            4,
+            "Livro 312, fls. 45",
+            "2º Tabelionato de Notas de Curitiba",
+            "Família",
+            "Paulo Alves (ex-cônjuge)",
+            20,
+        ),
+        (
+            8,
+            "SEI 10880.012345/2026-11",
+            "Receita Federal — DRJ Florianópolis",
+            "Administrativo",
+            "Receita Federal",
+            110,
+        ),
+    ];
+    for (i, (ci, number, court, area, opp, ago)) in extra.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO cases (client_id, kind, number, court, area, status, opposing_party, opened_at, lawyer_id)
+             VALUES (?1, 'Extrajudicial', ?2, ?3, ?4, 'Ativo', ?5, ?6, ?7)",
+            params![
+                client_ids[*ci],
+                number,
+                court,
+                area,
+                opp,
+                d(today, -i64::from(*ago)),
+                lawyer_ids[i % lawyer_ids.len()],
+            ],
+        )?;
+        case_ids.push(tx.last_insert_rowid());
     }
     rep.cases = case_ids.len();
 
@@ -510,7 +602,9 @@ mod tests {
         for (kind, doc) in docs {
             assert!(documents::is_valid_for_kind(&kind, &doc), "{kind} {doc}");
         }
-        let mut stmt = c.prepare("SELECT number FROM cases").unwrap();
+        let mut stmt = c
+            .prepare("SELECT number FROM cases WHERE kind = 'Judicial'")
+            .unwrap();
         let nums: Vec<String> = stmt
             .query_map([], |r| r.get(0))
             .unwrap()
@@ -535,6 +629,37 @@ mod tests {
         );
 
         // segunda vez é recusada
+        // qualificações completas: nenhum campo faltando nos exemplos
+        let pf: Vec<i64> = c
+            .prepare("SELECT id FROM clients")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for id in pf {
+            let q = crate::db::clients::qualification(&c, id).unwrap();
+            let allowed: &[&str] = if q.text.contains("Roberto") {
+                &["e-mail"]
+            } else {
+                &[]
+            };
+            assert_eq!(q.missing, allowed, "{}", q.text);
+        }
+        for l in crate::db::lawyers::list(&c, true).unwrap() {
+            assert!(crate::db::lawyers::qualification(&c, l.id)
+                .unwrap()
+                .missing
+                .is_empty());
+        }
+        let extra: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM cases WHERE kind = 'Extrajudicial'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(extra, 2);
         assert!(seed_demo(&mut c).is_err());
     }
 }

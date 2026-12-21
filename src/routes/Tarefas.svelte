@@ -5,7 +5,7 @@
   import Icon from "../lib/components/Icon.svelte";
   import TaskForm from "../lib/components/TaskForm.svelte";
   import TaskItem from "../lib/components/TaskItem.svelte";
-  import { maskCNJ } from "../lib/documents";
+  import { formatCaseNumber } from "../lib/documents";
   import { todayISO } from "../lib/format";
   import { dueLabel, bucketOf, groupTasks, PRIORITIES, TASK_STATUSES, type TaskStatus } from "../lib/tasks";
   import { toast } from "../lib/toast.svelte";
@@ -227,7 +227,7 @@
                 onkeydown={cardKeys(t)} ondblclick={() => edit(t)}>
                 <div class="ktitle">{t.title}</div>
                 {#if t.case_number || t.client_name}
-                  <div class="kmeta muted">{t.case_number ? maskCNJ(t.case_number) : t.client_name}</div>
+                  <div class="kmeta muted">{t.case_number ? formatCaseNumber(t.case_number) : t.client_name}</div>
                 {/if}
                 <div class="kfoot">
                   <span class={["due", bucketOf(t, today)]}>{dueLabel(t.due_date, t.status, today)}</span>

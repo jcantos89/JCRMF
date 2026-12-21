@@ -1,7 +1,7 @@
 <script lang="ts">
   // Linha de tarefa: marcar como concluída (clique ou Espaço), abrir para editar (Enter).
   import { api, errorMessage, type Task } from "../api";
-  import { maskCNJ } from "../documents";
+  import { formatCaseNumber } from "../documents";
   import { bucketOf, dueLabel } from "../tasks";
   import { toast } from "../toast.svelte";
   import { ui } from "../ui.svelte";
@@ -52,7 +52,7 @@
     <span class="title">{task.title}</span>
     {#if showLinks && (task.case_id || task.client_name || task.assignee_name)}
       <span class="meta muted">
-        {#if task.case_id}<span class="mono">{task.case_number ? maskCNJ(task.case_number) : "Processo"}</span>{/if}
+        {#if task.case_id}<span class="mono">{task.case_number ? formatCaseNumber(task.case_number) : "Processo"}</span>{/if}
         {#if task.client_name}<span>{task.client_name}</span>{/if}
         {#if task.assignee_name}<span>· {task.assignee_name}</span>{/if}
       </span>

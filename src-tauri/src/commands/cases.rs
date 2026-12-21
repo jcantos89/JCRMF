@@ -3,7 +3,6 @@ use tauri::State;
 use crate::db::cases::{
     self, Case, CaseDetail, CaseEvent, CaseFilter, CaseInput, CaseListItem, EventInput,
 };
-use crate::db::lawyers::{self, Lawyer};
 use crate::error::AppResult;
 use crate::AppState;
 
@@ -68,9 +67,4 @@ pub fn case_events_update(
 #[tauri::command]
 pub fn case_events_delete(state: State<'_, AppState>, id: i64) -> AppResult<()> {
     cases::delete_event(&*state.db.conn()?, id)
-}
-
-#[tauri::command]
-pub fn lawyers_list(state: State<'_, AppState>) -> AppResult<Vec<Lawyer>> {
-    lawyers::list(&*state.db.conn()?, true)
 }

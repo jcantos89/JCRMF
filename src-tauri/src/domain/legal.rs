@@ -2,7 +2,8 @@
 
 use chrono::{Datelike, NaiveDate};
 
-pub const AREAS: [&str; 8] = [
+/// Áreas/ramos do processo. JEC e JEFAZ são os juizados especiais (cível e da Fazenda Pública).
+pub const AREAS: [&str; 13] = [
     "Cível",
     "Trabalhista",
     "Criminal",
@@ -11,7 +12,15 @@ pub const AREAS: [&str; 8] = [
     "Previdenciário",
     "Empresarial",
     "Consumidor",
+    "Ambiental",
+    "Fazenda Pública",
+    "JEC",
+    "JEFAZ",
+    "Administrativo",
 ];
+
+/// Natureza do procedimento: judicial exige número CNJ; extrajudicial aceita protocolo livre.
+pub const CASE_KINDS: [&str; 2] = ["Judicial", "Extrajudicial"];
 
 pub const CASE_STATUSES: [&str; 4] = ["Ativo", "Suspenso", "Encerrado", "Arquivado"];
 
