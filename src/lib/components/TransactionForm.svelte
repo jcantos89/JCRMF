@@ -5,7 +5,7 @@
   } from "../api";
   import { confirmDestructive } from "../confirm.svelte";
   import { formatCaseNumber } from "../documents";
-  import { PAYMENT_METHODS, settledStatus } from "../finance";
+  import { installmentLabel, PAYMENT_METHODS, settledStatus } from "../finance";
   import { formatBRL, todayISO } from "../format";
   import { toast } from "../toast.svelte";
   import { ui } from "../ui.svelte";
@@ -42,6 +42,7 @@
   let accountId = $state<number | null>(null);
   let description = $state("");
   let paymentMethod = $state("");
+  let nfse = $state("");
   let caseId = $state<number | null>(null);
   let caseLabel = $state("");
   let clientId = $state<number | null>(null);
@@ -64,6 +65,7 @@
     category = t?.category ?? "";
     description = t?.description ?? "";
     paymentMethod = t?.payment_method ?? "";
+    nfse = t?.nfse_number ?? "";
     caseId = t?.case_id ?? p?.case_id ?? null;
     caseLabel = t ? (t.case_number ? formatCaseNumber(t.case_number) : t.case_id ? "Processo sem número" : "") : (p?.case_label ?? "");
     clientId = t?.client_id ?? p?.client_id ?? null;
@@ -102,6 +104,10 @@
   const amountErr = $derived(amount && amount > 0 ? "" : "Informe o valor.");
   const categoryErr = $derived(category ? "" : "Escolha a categoria.");
   const accountErr = $derived(accountId ? "" : "Escolha a conta.");
+  const nfseErr = $derived(
+    !nfse.trim() || /^[A-Za-z0-9 ./-]{1,30}$/.test(nfse.trim()) ? "" : "Use até 30 letras, números, ponto, barra ou hífen.",
+  );
+  const parcel = $derived(tx ? installmentLabel(tx) : null);
 
   function reset() {
     amount = null;
@@ -119,6 +125,7 @@
     if (dateErr) return document.getElementById("txf-date")?.focus();
     if (categoryErr) return document.getElementById("txf-cat")?.focus();
     if (accountErr) return document.getElementById("txf-acc")?.focus();
+    if (direction === "in" && nfseErr) return document.getElementById("txf-nfse")?.focus();
     const input: TransactionInput = {
       account_id: accountId!,
       direction,
@@ -130,6 +137,7 @@
       client_id: clientId,
       status: settled ? settledStatus(direction) : "Previsto",
       payment_method: paymentMethod || null,
+      nfse_number: direction === "in" ? nfse.trim() || null : null,
     };
     saving = true;
     try {
@@ -163,12 +171,19 @@
 
 <SlideOver bind:open title={tx ? "Editar lançamento" : "Novo lançamento"} onsubmitshortcut={() => submit()}>
   <form id="tx-form" onsubmit={submit} novalidate>
+    {#if parcel}
+      <p class="contract-note">
+        <strong>{parcel}</strong> de um contrato. Valor, data e conta podem ser ajustados só nesta parcela;
+        a descrição do contrato e a exclusão ficam na aba Contratos.
+      </p>
+    {:else}
     <div class="seg dir" role="radiogroup" aria-label="Tipo de lançamento">
       <button type="button" role="radio" aria-checked={direction === "in"} class={["in", { on: direction === "in" }]}
         onclick={() => (direction = "in")}>Receita</button>
       <button type="button" role="radio" aria-checked={direction === "out"} class={["out", { on: direction === "out" }]}
         onclick={() => (direction = "out")}>Despesa</button>
     </div>
+    {/if}
 
     <div class="row2">
       <label>
@@ -233,17 +248,27 @@
       {/if}
     </label>
 
-    <label>
-      Forma de pagamento
-      <select bind:value={paymentMethod}>
-        <option value="">—</option>
-        {#each PAYMENT_METHODS as m (m)}<option value={m}>{m}</option>{/each}
-      </select>
-    </label>
+    <div class={direction === "in" ? "row2" : ""}>
+      <label>
+        Forma de pagamento
+        <select bind:value={paymentMethod}>
+          <option value="">—</option>
+          {#each PAYMENT_METHODS as m (m)}<option value={m}>{m}</option>{/each}
+        </select>
+      </label>
+      {#if direction === "in"}
+        <label>
+          Nº da NFS-e
+          <input id="txf-nfse" bind:value={nfse} maxlength="30" autocomplete="off" placeholder="Opcional"
+            aria-invalid={!!nfseErr} />
+          {#if nfseErr}<span class="err">{nfseErr}</span>{:else}<span class="hint">Nota fiscal de serviço deste recebimento.</span>{/if}
+        </label>
+      {/if}
+    </div>
   </form>
 
   {#snippet footer()}
-    {#if tx}<button type="button" class="ghost danger" onclick={remove}>Excluir</button>{/if}
+    {#if tx && !tx.contract_id}<button type="button" class="ghost danger" onclick={remove}>Excluir</button>{/if}
     <span class="kbd-hint muted"><kbd>Ctrl+Enter</kbd> salva</span>
     {#if !tx}
       <button type="submit" form="tx-form" disabled={saving} onclick={() => (again = true)}>Salvar e novo</button>
@@ -271,4 +296,5 @@
   .danger { color: var(--danger); }
   .kbd-hint { margin-right: auto; font-size: 0.82rem; align-self: center; }
   input:disabled { opacity: 0.7; }
+  .contract-note { margin: 0; padding: 0.6rem 0.75rem; border-radius: var(--radius); background: var(--surface-2); font-size: 0.88rem; }
 </style>

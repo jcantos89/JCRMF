@@ -114,8 +114,14 @@ pub fn run() {
                 let _ = handle.notification().on_action(move |a| {
                     if a.action_id() == "tap" {
                         tray::show_main(&h);
-                        if let Some(n) = a.notification().filter(|n| n.id() > 0) {
-                            let _ = h.emit("open-task", n.id());
+                        match a.notification().map(|n| n.id()) {
+                            Some(id) if id > 0 => {
+                                let _ = h.emit("open-task", id);
+                            }
+                            Some(id) if id < 0 => {
+                                let _ = h.emit("open-transaction", -i64::from(id));
+                            }
+                            _ => {}
                         }
                     }
                 });
@@ -184,6 +190,12 @@ pub fn run() {
             commands::finance::transactions_delete,
             commands::finance::finance_summary,
             commands::finance::finance_pnl,
+            commands::finance::finance_export,
+            commands::contracts::contracts_list,
+            commands::contracts::contracts_get,
+            commands::contracts::contracts_create,
+            commands::contracts::contracts_update,
+            commands::contracts::contracts_delete,
             commands::dashboard::dashboard_overview,
             commands::maintenance::backup_export,
             commands::maintenance::backup_import,

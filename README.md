@@ -7,9 +7,10 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 10 (Lembretes)** concluída, rumo à versão 0.1.1 — lembretes de tarefas com notificação do sistema
-> e modo bandeja; antes, na Fase 9, qualificação de clientes e advogados, processos extrajudiciais e
-> exportar/importar todos os dados.
+> Status: **Fase 11 (Financeiro)** concluída, rumo à versão 0.1.1 — contratos à vista ou parcelados com
+> recebíveis futuros, aviso de cobrança na véspera, NFS-e e exportação para o contador (XML e Carnê-Leão Web).
+> Antes: lembretes de tarefas e modo bandeja (Fase 10); qualificação de clientes e advogados, processos
+> extrajudiciais e exportar/importar todos os dados (Fase 9).
 > Veja [Roadmap](#roadmap).
 
 ---
@@ -138,6 +139,37 @@ O arquivo é o mesmo formato do backup e contém dados pessoais: transporte-o co
 - **Testar notificação** em Configurações confere se o sistema exibe os avisos.
 - Linux: sem `libayatana-appindicator`/`shared-mime-info` no sistema (o AppImage já traz a primeira), o app roda
   sem bandeja e fechar a janela encerra. Desligamento do sistema (SIGTERM) encerra o app de forma limpa.
+
+## Contratos, cobrança e exportação para o contador
+
+- **Financeiro → Contratos → Novo contrato**: cliente, processo (opcional), descrição e **valor total**.
+  - **À vista**: um recebimento na data informada, marcado como recebido ou a receber.
+  - **Parcelado**: informe o número de parcelas (2 a 120). O total é dividido em partes iguais (os centavos que
+    sobram vão para a última) e **cada parcela exige a data de vencimento** — as datas vêm sugeridas mês a mês e
+    podem ser alteradas uma a uma. Marque se a 1ª parcela já foi paga; as demais entram como **recebíveis
+    futuros** (Previsto) na data de cada vencimento.
+  - A baixa é sempre **manual** (botão Receber no contrato ou nos lançamentos). Cada parcela é um lançamento
+    comum: dá para ajustar valor, data, conta e NFS-e de uma só. O contrato mostra total, recebido, a receber e
+    em atraso. Só é possível excluir um contrato sem parcelas recebidas.
+- **Aviso de cobrança**: na véspera do vencimento de qualquer receita ainda prevista, a partir das 9h, aparece uma
+  notificação do sistema “Cobrar cliente: …”; clicar abre o lançamento. Se o app estava fechado na véspera, o
+  aviso sai no dia do vencimento. Cada recebível avisa uma vez; mudar a data rearma o aviso.
+- **NFS-e**: receitas têm o campo opcional *Nº da NFS-e* (até 30 caracteres), à espera da integração futura
+  com a NFS-e nacional/CBS.
+- **Exportar para o contador** (botão no Financeiro), por ano ou período:
+  - **XML — livro-caixa completo**: escritório e advogados, resumo, e cada lançamento com situação, categoria,
+    conta, meio de pagamento, NFS-e, cliente com CPF/CNPJ, processo e contrato/parcela. Valores com ponto
+    decimal, datas AAAA-MM-DD, UTF-8. Não existe leiaute oficial da Receita para livro-caixa em XML; este é um
+    formato aberto (`<lawcrm-financeiro versao="1">`) para sistemas contábeis e planilhas.
+  - **CSV — Carnê-Leão Web**: segue o leiaute oficial de *Escrituração → Importar Escrituração* (modelos da
+    Receita Federal de 2025): `;` como separador, sem aspas, DD/MM/AAAA, valores `1234,56`, ISO-8859-1, um ano
+    por vez e até 1.000 linhas por arquivo (arquivos maiores são divididos). Gera
+    `…-rendimentos.csv` — honorários **recebidos** como trabalho não assalariado (`R01.001.001`), ocupação
+    Advogado (`241`), com o CPF (titular e beneficiário) ou o CNPJ do cliente, sem IRRF — e `…-pagamentos.csv`
+    com as despesas pagas de **Aluguel** (`P10.01.00002`), **Material de escritório** (`P10.01.00012`) e
+    **Salários** (`P10.01.00013`) do plano de contas padrão. Ficam de fora (e o app avisa quantos): recebimentos
+    sem CPF/CNPJ válido do cliente, reembolsos de custas, valores a receber e despesas de outras categorias.
+    Revise com o contador antes de importar — retenções de IRRF e outras despesas dedutíveis não são tratadas.
 
 ## Processos judiciais e extrajudiciais
 
@@ -286,5 +318,5 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 8. ✅ Empacotamento e release (AppImage + NSIS, testes de fumaça em Arch limpo e Windows, CI, release por tag) — **v0.1.0**
 9. ✅ Cadastros e qualificação (qualificação de clientes e advogados, advogados em Configurações, processos extrajudiciais e novas áreas, exportar/importar todos os dados)
 10. ✅ Lembretes de tarefas (hora do prazo, antecedência de 5 min a 1 semana, notificação do sistema que abre a tarefa) e modo bandeja (instância única, Sair/Ctrl+Q/--quit, encerramento limpo no SIGTERM)
-11. ⏳ Financeiro: contratos à vista/parcelados, NFS-e, aviso de cobrança, exportação XML e CSV do Carnê-Leão
+11. ✅ Financeiro: contratos à vista/parcelados com recebíveis futuros, aviso de cobrança na véspera, NFS-e, exportação XML e CSV do Carnê-Leão Web
 12. ⏳ Versão 0.1.1

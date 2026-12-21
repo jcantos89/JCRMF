@@ -124,6 +124,20 @@ pub fn compute_balance(opening: i64, lines: &[TxLine]) -> Balance {
     b
 }
 
+/// Divide `total` centavos em `n` parcelas iguais; os centavos que sobram vão para a última.
+/// `split_installments(100_000, 3)` → `[33_333, 33_333, 33_334]`.
+pub fn split_installments(total: i64, n: i64) -> Vec<i64> {
+    if n <= 0 || total <= 0 {
+        return Vec::new();
+    }
+    let base = total / n;
+    let mut v = vec![base; n as usize];
+    if let Some(last) = v.last_mut() {
+        *last += total - base * n;
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +200,16 @@ mod tests {
     fn can_go_negative() {
         let b = compute_balance(0, &[tx(Direction::Out, 1, TxStatus::Pago)]);
         assert_eq!(b.current, -1);
+    }
+
+    #[test]
+    fn installments_add_up() {
+        assert_eq!(split_installments(100_000, 3), vec![33_333, 33_333, 33_334]);
+        assert_eq!(split_installments(500, 1), vec![500]);
+        assert_eq!(split_installments(5, 3), vec![1, 1, 3]);
+        assert!(split_installments(100, 0).is_empty());
+        for (t, n) in [(1_234_567, 7), (999, 12), (1, 1)] {
+            assert_eq!(split_installments(t, n).iter().sum::<i64>(), t);
+        }
     }
 }

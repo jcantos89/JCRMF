@@ -1,10 +1,11 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
-  import { api, errorMessage, inTauri, type ReminderMessage, type Task } from "./lib/api";
+  import { api, errorMessage, inTauri, type CollectionMessage, type ReminderMessage, type Task, type Transaction } from "./lib/api";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import TaskForm from "./lib/components/TaskForm.svelte";
+  import TransactionForm from "./lib/components/TransactionForm.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import { router } from "./lib/router.svelte";
@@ -44,7 +45,22 @@
         toast(errorMessage(err), "error");
       }
     });
+    // Aviso de cobrança (recebível que vence amanhã); o clique na notificação abre o lançamento.
+    listen<CollectionMessage>("collection", (e) => {
+      toast(`${e.payload.title} — ${e.payload.body.replace("\n", " · ")}`, "info", 12000);
+    });
+    listen<number>("open-transaction", async (e) => {
+      try {
+        openTx = await api.finance.get(e.payload);
+        openTxOpen = true;
+      } catch (err) {
+        toast(errorMessage(err), "error");
+      }
+    });
   }
+
+  let openTx = $state<Transaction | null>(null);
+  let openTxOpen = $state(false);
 
   let openTask = $state<Task | null>(null);
   let openTaskOpen = $state(false);
@@ -72,6 +88,7 @@
 <CommandPalette />
 <TaskForm bind:open={ui.quickTaskOpen} preset={ui.taskContext} />
 <TaskForm bind:open={openTaskOpen} task={openTask} />
+<TransactionForm bind:open={openTxOpen} tx={openTx} />
 <ConfirmDialog />
 <Toasts />
 

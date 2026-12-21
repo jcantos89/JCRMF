@@ -368,7 +368,7 @@
       <div class="row">
         <div>
           <strong>Dados de demonstração</strong>
-          <p class="muted small">3 advogados, 10 clientes, 16 processos, 15 tarefas e um ano de lançamentos fictícios para explorar o app.</p>
+          <p class="muted small">3 advogados, 10 clientes, 16 processos, 15 tarefas, 2 contratos e um ano de lançamentos fictícios para explorar o app.</p>
         </div>
         <button onclick={seed} disabled={!!busy}>{busy === "seed" ? "Carregando…" : "Carregar exemplos"}</button>
       </div>

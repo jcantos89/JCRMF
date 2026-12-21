@@ -3,8 +3,10 @@
 
 pub mod cases;
 pub mod clients;
+pub mod contracts;
 pub mod dashboard;
 pub mod finance;
+pub mod finance_export;
 pub mod lawyers;
 pub mod maintenance;
 pub mod migrations;

@@ -329,12 +329,91 @@ export interface Transaction {
   status: string;
   payment_method: string | null;
   created_at: string;
+  contract_id: number | null;
+  installment_no: number | null;
+  /** Total de parcelas do contrato de origem. */
+  installments: number | null;
+  nfse_number: string | null;
 }
 
 export type TransactionInput = Pick<
   Transaction,
-  "account_id" | "direction" | "amount_cents" | "category" | "description" | "date" | "case_id" | "client_id" | "status" | "payment_method"
+  | "account_id" | "direction" | "amount_cents" | "category" | "description" | "date" | "case_id" | "client_id"
+  | "status" | "payment_method" | "nfse_number"
 >;
+
+export type PaymentKind = "avista" | "parcelado";
+
+export interface Contract {
+  id: number;
+  client_id: number;
+  client_name: string;
+  case_id: number | null;
+  case_number: string | null;
+  description: string;
+  total_cents: number;
+  payment_kind: PaymentKind;
+  installments: number;
+  signed_at: string;
+  notes: string | null;
+  created_at: string;
+  scheduled_cents: number;
+  received_cents: number;
+  pending_cents: number;
+  overdue_cents: number;
+  received_count: number;
+  parcel_count: number;
+  next_due: string | null;
+}
+
+export interface ContractDetail extends Contract {
+  parcels: Transaction[];
+}
+
+export interface ContractInput {
+  client_id: number;
+  case_id: number | null;
+  description: string;
+  total_cents: number;
+  payment_kind: PaymentKind;
+  installments: number;
+  signed_at: string;
+  due_dates: string[];
+  first_paid: boolean;
+  account_id: number;
+  category: string;
+  payment_method: string | null;
+  notes: string | null;
+}
+
+export interface ContractUpdate {
+  description: string;
+  case_id: number | null;
+  notes: string | null;
+}
+
+export interface ContractFilter {
+  client_id?: number | null;
+  case_id?: number | null;
+  /** "aberto" | "quitado" */
+  status?: string | null;
+  query?: string | null;
+}
+
+export interface CollectionMessage {
+  transaction_id: number;
+  title: string;
+  body: string;
+}
+
+export interface ExportResult {
+  rows: number;
+  files: number;
+  /** Carnê-Leão: recebimentos sem CPF/CNPJ válido do cliente, deixados de fora. */
+  skipped_no_doc: number;
+  /** Carnê-Leão: despesas sem conta no plano padrão, deixadas para o contador. */
+  skipped_expenses: number;
+}
 
 export interface TransactionFilter {
   date_from?: string | null;
@@ -512,6 +591,16 @@ export const api = {
     remove: (id: number) => call<void>("transactions_delete", { id }),
     summary: (filter: PnlFilter) => call<Summary>("finance_summary", { filter }),
     pnl: (by: "client" | "case", filter: PnlFilter) => call<PnlRow[]>("finance_pnl", { by, filter }),
+    /** Abre o diálogo "Salvar" e exporta o período; null = cancelado. */
+    exportBooks: (format: "xml" | "carne_leao", dateFrom: string, dateTo: string) =>
+      call<ExportResult | null>("finance_export", { format, dateFrom, dateTo }),
+  },
+  contracts: {
+    list: (filter: ContractFilter) => call<Contract[]>("contracts_list", { filter }),
+    get: (id: number) => call<ContractDetail>("contracts_get", { id }),
+    create: (input: ContractInput) => call<ContractDetail>("contracts_create", { input }),
+    update: (id: number, input: ContractUpdate) => call<ContractDetail>("contracts_update", { id, input }),
+    remove: (id: number) => call<void>("contracts_delete", { id }),
   },
   maintenance: {
     /** Abre o diálogo "Salvar"; null = cancelado. */

@@ -12,6 +12,7 @@ const MIGRATIONS_SLICE: &[M<'static>] = &[
     // recria a tabela cases: confere as chaves estrangeiras antes de gravar
     M::up(include_str!("../../migrations/0002_qualificacao.sql")).foreign_key_check(),
     M::up(include_str!("../../migrations/0003_lembretes.sql")),
+    M::up(include_str!("../../migrations/0004_contratos.sql")),
 ];
 
 /// Versão de esquema mais recente que este binário conhece.

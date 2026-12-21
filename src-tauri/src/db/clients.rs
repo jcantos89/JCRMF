@@ -425,15 +425,16 @@ pub fn set_archived(conn: &Connection, id: i64, archived: bool) -> AppResult<Cli
 
 /// Exclui somente clientes sem processos nem lançamentos — do contrário, arquive.
 pub fn delete(conn: &Connection, id: i64) -> AppResult<()> {
-    let (cases, txs): (i64, i64) = conn.query_row(
+    let (cases, txs, contracts): (i64, i64, i64) = conn.query_row(
         "SELECT (SELECT COUNT(*) FROM cases WHERE client_id = ?1),
-                (SELECT COUNT(*) FROM transactions WHERE client_id = ?1)",
+                (SELECT COUNT(*) FROM transactions WHERE client_id = ?1),
+                (SELECT COUNT(*) FROM contracts WHERE client_id = ?1)",
         [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if cases > 0 || txs > 0 {
+    if cases > 0 || txs > 0 || contracts > 0 {
         return Err(AppError::validation(
-            "Este cliente tem processos ou lançamentos vinculados. Arquive-o em vez de excluir.",
+            "Este cliente tem processos, contratos ou lançamentos vinculados. Arquive-o em vez de excluir.",
         ));
     }
     let n = conn.execute("DELETE FROM clients WHERE id = ?1", [id])?;

@@ -496,6 +496,35 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
     }
     rep.transactions = txs.len();
 
+    // ---- contratos: as parcelas 1/3..3/3 e os honorários contratuais viram contratos de verdade
+    tx.execute(
+        "INSERT INTO contracts (client_id, case_id, description, total_cents, payment_kind, installments, signed_at)
+         VALUES (?1, ?2, 'Honorários contratuais', 1050000, 'parcelado', 3, ?3)",
+        params![client_ids[1], case_ids[2], d(today, -40)],
+    )?;
+    tx.execute(
+        "UPDATE transactions SET contract_id = ?1, installment_no = CAST(substr(description, 9, 1) AS INTEGER),
+                description = 'Honorários contratuais — parcela ' || substr(description, 9)
+         WHERE description LIKE 'Parcela _/3' AND client_id = ?2",
+        params![tx.last_insert_rowid(), client_ids[1]],
+    )?;
+    tx.execute(
+        "INSERT INTO contracts (client_id, case_id, description, total_cents, payment_kind, installments, signed_at)
+         VALUES (?1, ?2, 'Honorários contratuais', 800000, 'avista', 1, ?3)",
+        params![client_ids[7], case_ids[8], d(today, -25)],
+    )?;
+    tx.execute(
+        "UPDATE transactions SET contract_id = ?1, installment_no = 1, description = 'Honorários contratuais — à vista'
+         WHERE description = 'Honorários contratuais' AND client_id = ?2",
+        params![tx.last_insert_rowid(), client_ids[7]],
+    )?;
+    // NFS-e nos honorários já recebidos de clientes
+    tx.execute(
+        "UPDATE transactions SET nfse_number = substr(date, 1, 4) || '/' || printf('%04d', id)
+         WHERE direction = 'in' AND status = 'Recebido' AND category = 'Honorários' AND client_id IS NOT NULL",
+        [],
+    )?;
+
     // ---- recorrentes: um de cada por mês, de 11 meses atrás até o mês que vem.
     // Até hoje ficam realizados; depois, previstos. Assim o gráfico de 12 meses tem histórico.
     #[rustfmt::skip]
@@ -609,6 +638,17 @@ mod tests {
         let rep = seed_demo_at(&mut c, NaiveDate::from_ymd_opt(2026, 6, 15).unwrap()).unwrap();
         assert_eq!(rep.clients, 10);
         assert!(rep.cases >= 10 && rep.tasks >= 10 && rep.transactions >= 10);
+        // contratos: parcelas ligadas e somando o total
+        let (contracts, bad): (i64, i64) = c
+            .query_row(
+                "SELECT COUNT(*), SUM(ct.total_cents <> (SELECT SUM(amount_cents) FROM transactions t WHERE t.contract_id = ct.id)
+                                   OR ct.installments <> (SELECT COUNT(*) FROM transactions t WHERE t.contract_id = ct.id))
+                 FROM contracts ct",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((contracts, bad), (2, 0));
 
         let mut stmt = c.prepare("SELECT kind, cpf_cnpj FROM clients").unwrap();
         let docs: Vec<(String, String)> = stmt

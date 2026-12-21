@@ -65,3 +65,35 @@ export function isOverdue(t: { status: string; date: string }, today: string): b
 export function signed(t: { direction: Direction; amount_cents: number }): number {
   return t.direction === "in" ? t.amount_cents : -t.amount_cents;
 }
+
+/** Soma `k` meses a uma data ISO; o dia é limitado ao fim do mês (31/01 + 1 → 28/02 ou 29/02). */
+export function addMonths(iso: string, k: number): string {
+  const y = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const d = Number(iso.slice(8, 10));
+  const idx = y * 12 + (m - 1) + k;
+  const ny = Math.floor(idx / 12);
+  const nm = (idx % 12) + 1;
+  return `${ny}-${pad(nm)}-${pad(Math.min(d, lastDay(ny, nm)))}`;
+}
+
+/** Vencimentos mensais a partir do primeiro, sempre no mesmo dia do mês (quando existe). */
+export function monthlyDueDates(first: string, n: number): string[] {
+  return Array.from({ length: Math.max(0, n) }, (_, i) => addMonths(first, i));
+}
+
+/** Divide o total em `n` parcelas iguais; os centavos que sobram vão para a última (igual ao núcleo). */
+export function splitInstallments(total: number, n: number): number[] {
+  if (!(n > 0) || !(total > 0)) return [];
+  const base = Math.floor(total / n);
+  const v = Array<number>(n).fill(base);
+  v[n - 1] += total - base * n;
+  return v;
+}
+
+/** "Parcela 2/5", "À vista" ou null para lançamentos avulsos. */
+export function installmentLabel(t: { contract_id: number | null; installment_no: number | null; installments: number | null }): string | null {
+  if (t.contract_id == null) return null;
+  if (!t.installments || t.installments <= 1) return "À vista";
+  return `Parcela ${t.installment_no}/${t.installments}`;
+}

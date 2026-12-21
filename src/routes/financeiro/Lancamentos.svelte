@@ -203,7 +203,9 @@
               <span class="desc">
                 <span class="cat">{t.category}</span>
                 {#if t.description}<span class="muted">{t.description}</span>{/if}
-                {#if accounts.length > 1}<span class="acc muted">{t.account_name}</span>{/if}
+                {#if accounts.length > 1 || t.nfse_number}
+                  <span class="acc muted">{accounts.length > 1 ? t.account_name : ""}{accounts.length > 1 && t.nfse_number ? " · " : ""}{t.nfse_number ? `NFS-e ${t.nfse_number}` : ""}</span>
+                {/if}
               </span>
               <span class="link">
                 {#if t.client_name}<span>{t.client_name}</span>{/if}

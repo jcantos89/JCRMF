@@ -326,6 +326,11 @@ pub struct Transaction {
     pub status: String,
     pub payment_method: Option<String>,
     pub created_at: String,
+    pub contract_id: Option<i64>,
+    pub installment_no: Option<i64>,
+    /// Total de parcelas do contrato (só quando `contract_id` existe).
+    pub installments: Option<i64>,
+    pub nfse_number: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default, Clone)]
@@ -340,6 +345,9 @@ pub struct TransactionInput {
     pub client_id: Option<i64>,
     pub status: String,
     pub payment_method: Option<String>,
+    /// Número da NFS-e do recebimento (opcional; só receitas).
+    #[serde(default)]
+    pub nfse_number: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -382,11 +390,13 @@ pub const PAYMENT_METHODS: [&str; 7] = [
 
 pub(crate) const TX_SELECT: &str =
     "SELECT t.id, t.account_id, a.name, t.direction, t.amount_cents, t.category, t.description,
-        t.date, t.case_id, k.number, t.client_id, c.name, t.status, t.payment_method, t.created_at
+        t.date, t.case_id, k.number, t.client_id, c.name, t.status, t.payment_method, t.created_at,
+        t.contract_id, t.installment_no, ct.installments, t.nfse_number
      FROM transactions t
      JOIN accounts a ON a.id = t.account_id
      LEFT JOIN cases k ON k.id = t.case_id
-     LEFT JOIN clients c ON c.id = t.client_id";
+     LEFT JOIN clients c ON c.id = t.client_id
+     LEFT JOIN contracts ct ON ct.id = t.contract_id";
 
 pub(crate) fn map_tx(r: &Row<'_>) -> rusqlite::Result<Transaction> {
     Ok(Transaction {
@@ -405,6 +415,10 @@ pub(crate) fn map_tx(r: &Row<'_>) -> rusqlite::Result<Transaction> {
         status: r.get(12)?,
         payment_method: r.get(13)?,
         created_at: r.get(14)?,
+        contract_id: r.get(15)?,
+        installment_no: r.get(16)?,
+        installments: r.get(17)?,
+        nfse_number: r.get(18)?,
     })
 }
 
@@ -510,6 +524,39 @@ pub fn validate_transaction(
             return Err(AppError::validation("Forma de pagamento muito longa."));
         }
     }
+    let nfse_number = clean(input.nfse_number);
+    if let Some(n) = &nfse_number {
+        if direction != Direction::In {
+            return Err(AppError::validation(
+                "O número da NFS-e só vale para receitas.",
+            ));
+        }
+        if n.chars().count() > 30
+            || !n
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '/' | ' '))
+        {
+            return Err(AppError::validation(
+                "Número da NFS-e inválido (até 30 caracteres: letras, números, ponto, barra ou hífen).",
+            ));
+        }
+    }
+    if let Some(id) = existing {
+        let contract: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT contract_id FROM transactions WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(Some(_)) = contract {
+            if direction != Direction::In {
+                return Err(AppError::validation(
+                    "Parcela de contrato é sempre uma receita.",
+                ));
+            }
+        }
+    }
     let description = clean(input.description);
     if description
         .as_deref()
@@ -532,6 +579,7 @@ pub fn validate_transaction(
         client_id,
         status: status.as_str().into(),
         payment_method,
+        nfse_number,
     })
 }
 
@@ -539,8 +587,8 @@ pub fn create_transaction(conn: &Connection, input: TransactionInput) -> AppResu
     let t = validate_transaction(conn, input, None)?;
     conn.execute(
         "INSERT INTO transactions (account_id, direction, amount_cents, category, description, date, case_id,
-                                   client_id, status, payment_method)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                   client_id, status, payment_method, nfse_number)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             t.account_id,
             t.direction,
@@ -551,7 +599,8 @@ pub fn create_transaction(conn: &Connection, input: TransactionInput) -> AppResu
             t.case_id,
             t.client_id,
             t.status,
-            t.payment_method
+            t.payment_method,
+            t.nfse_number
         ],
     )?;
     get_transaction(conn, conn.last_insert_rowid())
@@ -565,7 +614,9 @@ pub fn update_transaction(
     let t = validate_transaction(conn, input, Some(id))?;
     let n = conn.execute(
         "UPDATE transactions SET account_id=?1, direction=?2, amount_cents=?3, category=?4, description=?5, date=?6,
-                case_id=?7, client_id=?8, status=?9, payment_method=?10 WHERE id=?11",
+                case_id=?7, client_id=?8, status=?9, payment_method=?10, nfse_number=?12,
+                collection_reminded_at = CASE WHEN date IS ?6 THEN collection_reminded_at END
+         WHERE id=?11",
         params![
             t.account_id,
             t.direction,
@@ -577,7 +628,8 @@ pub fn update_transaction(
             t.client_id,
             t.status,
             t.payment_method,
-            id
+            id,
+            t.nfse_number
         ],
     )?;
     if n == 0 {

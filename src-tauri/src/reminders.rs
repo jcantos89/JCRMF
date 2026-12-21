@@ -5,6 +5,10 @@
 //! app fechado ainda aparecem ao abrir, desde que o prazo não tenha passado há mais de
 //! [`STALE_AFTER_HOURS`] horas (evita uma enxurrada de avisos velhos).
 //! Nada é registrado no log além do id da tarefa (o título pode ter dados de clientes).
+//!
+//! O mesmo laço avisa a cobrança de recebíveis: receitas ainda "Previsto" que vencem amanhã
+//! geram um aviso na véspera, a partir de [`COLLECTION_HOUR`]h; se o app estava fechado na
+//! véspera, o aviso sai no próprio dia do vencimento. Cada recebível avisa uma vez por data.
 
 use std::time::Duration;
 
@@ -19,6 +23,8 @@ use crate::AppState;
 
 pub const TICK: Duration = Duration::from_secs(20);
 pub const STALE_AFTER_HOURS: i64 = 24;
+/// Hora do dia a partir da qual os avisos de cobrança aparecem.
+pub const COLLECTION_HOUR: u32 = 9;
 const STAMP: &str = "%Y-%m-%dT%H:%M:%S";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +87,111 @@ pub fn take_due(conn: &Connection, now: NaiveDateTime) -> AppResult<Vec<DueRemin
         });
     }
     Ok(out)
+}
+
+/// Recebível que precisa ser cobrado (vence hoje ou amanhã e não foi marcado como recebido).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueCollection {
+    pub transaction_id: i64,
+    pub amount_cents: i64,
+    pub date: chrono::NaiveDate,
+    pub client: Option<String>,
+    pub description: Option<String>,
+    pub installment: Option<(i64, i64)>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct CollectionMessage {
+    pub transaction_id: i64,
+    pub title: String,
+    pub body: String,
+}
+
+/// Recebíveis a cobrar agora: marca todos como avisados e devolve a lista.
+pub fn take_due_collections(
+    conn: &Connection,
+    now: NaiveDateTime,
+) -> AppResult<Vec<DueCollection>> {
+    if now.hour() < COLLECTION_HOUR {
+        return Ok(Vec::new());
+    }
+    let today = now.date();
+    let tomorrow = today + chrono::Duration::days(1);
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.amount_cents, t.date, c.name, t.description, t.installment_no, ct.installments
+         FROM transactions t
+         LEFT JOIN clients c ON c.id = t.client_id
+         LEFT JOIN contracts ct ON ct.id = t.contract_id
+         WHERE t.direction = 'in' AND t.status = 'Previsto' AND t.collection_reminded_at IS NULL
+           AND t.date IN (?1, ?2)
+         ORDER BY t.date, t.id",
+    )?;
+    let rows = stmt
+        .query_map(
+            params![
+                today.format("%Y-%m-%d").to_string(),
+                tomorrow.format("%Y-%m-%d").to_string()
+            ],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<i64>>(5)?,
+                    r.get::<_, Option<i64>>(6)?,
+                ))
+            },
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    let stamp = now.format(STAMP).to_string();
+    let mut out = Vec::new();
+    for (id, amount, date, client, description, no, total) in rows {
+        conn.execute(
+            "UPDATE transactions SET collection_reminded_at = ?1 WHERE id = ?2",
+            params![stamp, id],
+        )?;
+        let Some(date) = crate::domain::legal::parse_iso_date(&date) else {
+            continue;
+        };
+        out.push(DueCollection {
+            transaction_id: id,
+            amount_cents: amount,
+            date,
+            client,
+            description,
+            installment: no.zip(total),
+        });
+    }
+    Ok(out)
+}
+
+pub fn collection_message(r: &DueCollection, now: NaiveDateTime) -> CollectionMessage {
+    let (what, marked) = match r.installment {
+        Some((i, n)) if n > 1 => (format!("Parcela {i}/{n}"), "marcada como recebida"),
+        _ => ("Recebimento".to_string(), "marcado como recebido"),
+    };
+    let when = if r.date == now.date() {
+        "vence hoje".to_string()
+    } else {
+        format!("vence amanhã ({})", r.date.format("%d/%m"))
+    };
+    let mut body = format!(
+        "{what} de {} {when} e ainda não foi {marked}.",
+        crate::domain::money::format_brl(r.amount_cents)
+    );
+    if let Some(d) = &r.description {
+        body.push_str(&format!("\n{d}"));
+    }
+    CollectionMessage {
+        transaction_id: r.transaction_id,
+        title: match &r.client {
+            Some(c) => format!("Cobrar cliente: {c}"),
+            None => "Cobrança a fazer".into(),
+        },
+        body,
+    }
 }
 
 /// "hoje às 14:30", "amanhã às 09:00", "ontem às 18:00", "23/12 às 10:00".
@@ -155,6 +266,22 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, m: &ReminderMessage) {
     let _ = app.emit("reminder", m);
 }
 
+/// Aviso de cobrança. O id da notificação é negativo para o clique abrir o lançamento.
+pub fn show_collection<R: Runtime>(app: &AppHandle<R>, m: &CollectionMessage) {
+    let id = i32::try_from(m.transaction_id).map(|i| -i).unwrap_or(0);
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .id(id)
+        .title(&m.title)
+        .body(&m.body)
+        .show()
+    {
+        tracing::warn!(transaction = m.transaction_id, error = %e, "falha ao mostrar notificação");
+    }
+    let _ = app.emit("collection", m);
+}
+
 fn tick<R: Runtime>(app: &AppHandle<R>) {
     let now = chrono::Local::now().naive_local();
     let due = {
@@ -166,17 +293,24 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
                 return;
             }
         };
-        match take_due(&conn, now) {
-            Ok(d) => d,
-            Err(e) => {
-                tracing::warn!(error = ?e, "lembretes: falha na consulta");
-                return;
-            }
-        }
+        let due = take_due(&conn, now).unwrap_or_else(|e| {
+            tracing::warn!(error = ?e, "lembretes: falha na consulta");
+            Vec::new()
+        });
+        let collections = take_due_collections(&conn, now).unwrap_or_else(|e| {
+            tracing::warn!(error = ?e, "cobranças: falha na consulta");
+            Vec::new()
+        });
+        (due, collections)
     };
+    let (due, collections) = due;
     for r in &due {
         tracing::info!(task = r.task_id, "lembrete mostrado");
         show(app, &message(r, now));
+    }
+    for c in &collections {
+        tracing::info!(transaction = c.transaction_id, "aviso de cobrança mostrado");
+        show_collection(app, &collection_message(c, now));
     }
 }
 
@@ -292,5 +426,102 @@ mod tests {
         assert_eq!(span(90), "1 h 30 min");
         assert_eq!(span(300), "5 h");
         assert_eq!(span(10080), "7 dias");
+    }
+
+    #[test]
+    fn collection_on_the_eve() {
+        let db = setup();
+        let c = db.conn().unwrap();
+        c.execute_batch(
+            "INSERT INTO transactions (id, account_id, direction, amount_cents, category, description, date, client_id, status)
+             SELECT 1, id, 'in', 50000, 'Honorários', 'Parcela X', '2026-12-22', 1, 'Previsto' FROM accounts LIMIT 1;
+             INSERT INTO transactions (id, account_id, direction, amount_cents, category, date, status)
+             SELECT 2, id, 'in', 100, 'Honorários', '2026-12-22', 'Recebido' FROM accounts LIMIT 1;
+             INSERT INTO transactions (id, account_id, direction, amount_cents, category, date, status)
+             SELECT 3, id, 'out', 100, 'Aluguel', '2026-12-22', 'Previsto' FROM accounts LIMIT 1;
+             INSERT INTO transactions (id, account_id, direction, amount_cents, category, date, status)
+             SELECT 4, id, 'in', 700, 'Honorários', '2026-12-25', 'Previsto' FROM accounts LIMIT 1;
+             INSERT INTO transactions (id, account_id, direction, amount_cents, category, date, status)
+             SELECT 5, id, 'in', 900, 'Honorários', '2026-12-10', 'Previsto' FROM accounts LIMIT 1;",
+        )
+        .unwrap();
+        let ids = |v: Vec<DueCollection>| v.iter().map(|x| x.transaction_id).collect::<Vec<_>>();
+        // antes das 9h da véspera, nada
+        assert!(take_due_collections(&c, at("2026-12-21 08:59"))
+            .unwrap()
+            .is_empty());
+        let got = take_due_collections(&c, at("2026-12-21 09:00")).unwrap();
+        let m = collection_message(&got[0], at("2026-12-21 09:00"));
+        assert_eq!(ids(got), vec![1], "só a receita prevista de amanhã");
+        assert_eq!(m.title, "Cobrar cliente: Ana Costa");
+        assert_eq!(
+            m.body,
+            "Recebimento de R$ 500,00 vence amanhã (22/12) e ainda não foi marcado como recebido.\nParcela X"
+        );
+        // uma vez só
+        assert!(take_due_collections(&c, at("2026-12-21 18:00"))
+            .unwrap()
+            .is_empty());
+        // app fechado na véspera: avisa no próprio dia
+        assert_eq!(
+            ids(take_due_collections(&c, at("2026-12-25 10:00")).unwrap()),
+            vec![4]
+        );
+        let m = collection_message(
+            &DueCollection {
+                transaction_id: 4,
+                amount_cents: 700,
+                date: at("2026-12-25 00:00").date(),
+                client: None,
+                description: None,
+                installment: Some((2, 3)),
+            },
+            at("2026-12-25 10:00"),
+        );
+        assert_eq!(m.title, "Cobrança a fazer");
+        assert_eq!(
+            m.body,
+            "Parcela 2/3 de R$ 7,00 vence hoje e ainda não foi marcada como recebida."
+        );
+    }
+
+    #[test]
+    fn collection_rearms_when_the_date_changes() {
+        let db = setup();
+        let c = db.conn().unwrap();
+        c.execute_batch(
+            "INSERT INTO transactions (id, account_id, direction, amount_cents, category, date, status)
+             SELECT 1, id, 'in', 500, 'Honorários', '2026-12-22', 'Previsto' FROM accounts LIMIT 1;",
+        )
+        .unwrap();
+        assert_eq!(
+            take_due_collections(&c, at("2026-12-21 09:00"))
+                .unwrap()
+                .len(),
+            1
+        );
+        let t = crate::db::finance::get_transaction(&c, 1).unwrap();
+        let input = |date: &str| crate::db::finance::TransactionInput {
+            account_id: t.account_id,
+            direction: "in".into(),
+            amount_cents: 500,
+            category: "Honorários".into(),
+            date: date.into(),
+            status: "Previsto".into(),
+            ..Default::default()
+        };
+        // editar sem mudar a data não repete o aviso
+        crate::db::finance::update_transaction(&c, 1, input("2026-12-22")).unwrap();
+        assert!(take_due_collections(&c, at("2026-12-21 10:00"))
+            .unwrap()
+            .is_empty());
+        // adiar o vencimento rearma
+        crate::db::finance::update_transaction(&c, 1, input("2026-12-29")).unwrap();
+        assert_eq!(
+            take_due_collections(&c, at("2026-12-28 09:30"))
+                .unwrap()
+                .len(),
+            1
+        );
     }
 }
