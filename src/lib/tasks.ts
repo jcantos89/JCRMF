@@ -4,6 +4,7 @@ import { daysBetween } from "./format";
 export const PRIORITIES = ["Baixa", "Média", "Alta", "Urgente"] as const;
 export const TASK_STATUSES = ["Pendente", "Em andamento", "Concluída"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
+export type Priority = (typeof PRIORITIES)[number];
 
 export type Bucket = "atrasadas" | "hoje" | "semana" | "depois" | "sem_prazo" | "concluidas";
 

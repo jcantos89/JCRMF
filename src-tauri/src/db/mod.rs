@@ -10,6 +10,7 @@ pub mod finance_export;
 pub mod lawyers;
 pub mod maintenance;
 pub mod migrations;
+pub mod publications;
 pub mod search;
 pub mod seed;
 pub mod settings;

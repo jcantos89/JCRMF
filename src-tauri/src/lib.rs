@@ -1,8 +1,10 @@
 //! LawCRM — núcleo Rust (Tauri v2).
 
+pub mod andamentos;
 pub mod backup;
 pub mod commands;
 pub mod db;
+pub mod djen;
 pub mod domain;
 pub mod error;
 pub mod logging;
@@ -128,6 +130,7 @@ pub fn run() {
             }
             #[cfg(unix)]
             exit_on_signals(handle.clone());
+            andamentos::start_daily(handle.clone());
             reminders::start(handle);
             Ok(())
         })
@@ -141,6 +144,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::app::app_quit,
+            commands::app::clipboard_write,
             commands::app::notifications_test,
             commands::settings::settings_get,
             commands::settings::settings_set,
@@ -196,6 +200,13 @@ pub fn run() {
             commands::contracts::contracts_create,
             commands::contracts::contracts_update,
             commands::contracts::contracts_delete,
+            commands::publications::publications_list,
+            commands::publications::publications_get,
+            commands::publications::publications_mark_read,
+            commands::publications::publications_status,
+            commands::publications::publications_create_task,
+            commands::publications::publications_fetch,
+            commands::publications::publications_open,
             commands::dashboard::dashboard_overview,
             commands::maintenance::backup_export,
             commands::maintenance::backup_import,

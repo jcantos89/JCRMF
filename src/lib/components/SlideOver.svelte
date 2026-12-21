@@ -9,6 +9,7 @@
     children,
     footer,
     onsubmitshortcut,
+    wide = false,
   }: {
     open: boolean;
     title: string;
@@ -16,6 +17,8 @@
     footer?: Snippet;
     /** Chamado com Ctrl+Enter ou Ctrl+S dentro do painel. */
     onsubmitshortcut?: () => void;
+    /** Painel mais largo (leitura de textos longos). */
+    wide?: boolean;
   } = $props();
 
   let panel = $state<HTMLElement>();
@@ -54,7 +57,7 @@
 
 {#if open}
   <div class="scrim" onclick={() => (open = false)} aria-hidden="true"></div>
-  <div class="panel" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={panel} {onkeydown}>
+  <div class={["panel", { wide }]} role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={panel} {onkeydown}>
     <header>
       <h2>{title}</h2>
       <button class="ghost close" aria-label="Fechar (Esc)" onclick={() => (open = false)}><Icon name="x" /></button>
@@ -73,6 +76,7 @@
     display: flex; flex-direction: column;
     animation: slide 0.18s ease-out;
   }
+  .panel.wide { width: min(760px, 94vw); }
   .panel:focus { outline: none; }
   header { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
   .body { flex: 1; overflow: auto; padding: 1.25rem; display: grid; gap: 1rem; align-content: start; }

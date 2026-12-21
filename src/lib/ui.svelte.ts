@@ -14,6 +14,9 @@ class Ui {
   /** Logo do escritório (data URL) ou null. */
   logo = $state<string | null>(null);
 
+  /** Publicações do DJEN ainda não lidas (selo na barra lateral). */
+  pubUnread = $state(0);
+
   dataChanged() {
     this.dataVersion++;
   }

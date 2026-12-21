@@ -1,8 +1,9 @@
 # LawCRM
 
 CRM + Financeiro + Tarefas para pequenos escritórios de advocacia (1–20 advogados).
-App desktop **local-first**: todos os dados ficam no seu computador. Sem nuvem, sem login, sem telemetria,
-sem chamadas de rede em tempo de execução.
+App desktop **local-first**: todos os dados ficam no seu computador. Sem nuvem, sem login, sem telemetria.
+A única conexão à internet é a consulta às publicações do DJEN (aba Andamentos), que envia só o número da OAB,
+a UF e o período; todo o resto funciona offline.
 
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
@@ -59,7 +60,7 @@ e vai para `%LOCALAPPDATA%\LawCRM`.
 - O instalador ainda **não é assinado**: o SmartScreen pode mostrar "O Windows protegeu o computador".
   Clique em **Mais informações → Executar assim mesmo** (confira antes o SHA-256 com o `SHA256SUMS.txt`).
 - Requer o **WebView2 Runtime**, que já vem no Windows 11 e no Windows 10 atualizado. Só se ele faltar, o
-  instalador baixa o runtime da Microsoft (única ação de rede, e só na instalação; o app nunca acessa a rede).
+  instalador baixa o runtime da Microsoft (só na instalação).
 - **Desinstalar** (Configurações do Windows → Aplicativos) remove o programa mas **mantém seus dados** em
   `%APPDATA%\seuescritorio\LawCRM\data\`. Faça um backup antes se for trocar de computador.
 
@@ -170,6 +171,29 @@ O arquivo é o mesmo formato do backup e contém dados pessoais: transporte-o co
     sem CPF/CNPJ válido do cliente, reembolsos de custas, valores a receber e despesas de outras categorias.
     Revise com o contador antes de importar — retenções de IRRF e outras despesas dedutíveis não são tratadas.
 
+## Andamentos: publicações do DJEN
+
+A aba **Andamentos** (`Alt+6`) traz as publicações do **DJEN — Diário de Justiça Eletrônico Nacional** (CNJ),
+de **todos os tribunais do país**, para os advogados cadastrados em Configurações com **OAB e UF**.
+
+- **Atualizar** (ou `F5`) consulta a API pública do DJEN (`comunicaapi.pje.jus.br`) no período escolhido no topo,
+  por advogado ativo, usando apenas o número da OAB e a UF. Ao abrir o app, uma busca automática por dia traz o
+  que saiu desde a última consulta (na primeira vez, os últimos 15 dias). Períodos de até 1 ano.
+- As publicações ficam **salvas no computador** e podem ser lidas sem internet; buscar de novo atualiza, sem
+  duplicar. Só aparecem publicações dos advogados cadastrados; há filtro por advogado, por período, busca no
+  texto/processo/cliente e "só não lidas". O número de não lidas aparece no menu lateral.
+- Cada publicação é ligada ao **processo e ao cliente** pelo número CNJ, quando o processo está cadastrado.
+- **Transformar em tarefa**: escolha o prazo em **dias úteis** (5, 10, 15, 30 ou outro). O app calcula a data
+  de publicação (dia útil seguinte à disponibilização), o início e o vencimento do prazo, pulando fins de
+  semana, feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi) e o recesso forense de
+  20/12 a 20/01 (CPC arts. 219, 220 e 224), e **sugere a urgência** pelos dias úteis restantes (até 2: Urgente;
+  até 5: Alta; até 10: Média; acima: Baixa). Vencimento e urgência podem ser alterados. A tarefa nasce
+  **Pendente**, com processo, cliente e o advogado intimado como responsável. O cálculo é uma estimativa:
+  confira feriados locais e suspensões do tribunal.
+- **Ver publicação**: texto completo, partes, órgão e classe; copiar o texto, abrir o documento no site do
+  tribunal ou a certidão do DJEN no navegador.
+- A API do DJEN só aceita conexões **do Brasil**: com VPN para o exterior, a consulta é recusada (erro 403).
+
 ## Processos judiciais e extrajudiciais
 
 Cada processo é **judicial** (número CNJ validado, opcional antes da distribuição) ou **extrajudicial**
@@ -262,7 +286,7 @@ git commit -am "Versão 0.2.0" && git tag v0.2.0 && git push && git push origin 
 | `Ctrl+K`          | Paleta de comandos / busca global      |
 | `Ctrl+N`          | Novo registro na seção atual           |
 | `Ctrl+Shift+T`    | Nova tarefa rápida (de qualquer tela)  |
-| `Alt+1` … `Alt+6` | Dashboard, Clientes, Processos, Tarefas, Financeiro, Configurações |
+| `Alt+1` … `Alt+7` | Dashboard, Clientes, Processos, Tarefas, Financeiro, Andamentos, Configurações |
 | `Ctrl+E`          | Editar o registro aberto (ficha)       |
 | `Ctrl+Enter` / `Ctrl+S` | Salvar o formulário do painel    |
 | `/`               | Focar a busca da lista                 |
@@ -270,6 +294,7 @@ git commit -am "Versão 0.2.0" && git tag v0.2.0 && git push && git push origin 
 | `↑` `↓` / `Espaço` / `Enter` | Lista de tarefas: navegar / concluir / abrir |
 | `↑` `↓` / `Espaço` / `Enter` | Lançamentos: navegar / dar baixa (recebido/pago) / abrir |
 | `[` `]`           | Financeiro: período anterior / próximo |
+| `F5`              | Andamentos: buscar publicações no DJEN |
 | `←` `→` (gráfico focado) | Dashboard: percorre os meses do gráfico |
 | `←` `→` (cartão no quadro) | Muda o status da tarefa          |
 | `Esc`             | Fecha painel/paleta/diálogo            |
@@ -290,6 +315,8 @@ src-tauri/
   src/db/                Repositórios — todo SQL vive aqui
   src/domain/            Regras puras: dinheiro, CPF/CNPJ, CNJ, saldos
   src/backup.rs          Backup .zip, restauração, cópias de segurança e rotação
+  src/djen.rs            Cliente da API do DJEN (única parte com acesso à internet)
+  src/andamentos.rs      Sincronização das publicações (botão Atualizar e busca diária)
 scripts/                 Testes de fumaça (Arch limpo via Docker, Windows) e checagem de versão
 .github/workflows/       ci.yml (todo push), build.yml (instaladores + fumaça), release.yml (tags)
 ```
@@ -322,3 +349,6 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 10. ✅ Lembretes de tarefas (hora do prazo, antecedência de 5 min a 1 semana, notificação do sistema que abre a tarefa) e modo bandeja (instância única, Sair/Ctrl+Q/--quit, encerramento limpo no SIGTERM)
 11. ✅ Financeiro: contratos à vista/parcelados com recebíveis futuros, aviso de cobrança na véspera, NFS-e, exportação XML e CSV do Carnê-Leão Web
 12. ✅ Versão 0.1.1 — **v0.1.1**
+13. ✅ Andamentos: publicações do DJEN por OAB/UF, guardadas localmente, transformar em tarefa com prazo em dias úteis
+14. Iniciar com o sistema e Ferramentas do cliente (procuração com poderes marcados, declaração de hipossuficiência)
+15. Versão 0.2.0

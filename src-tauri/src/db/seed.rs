@@ -27,6 +27,16 @@ type SeedTask = (
     Option<usize>,
     Option<usize>,
 );
+/// (dias atrás, processo idx, advogado idx, tipo, documento, classe, texto)
+type SeedPublication = (
+    i64,
+    Option<usize>,
+    usize,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
 /// (conta banco?, direção, valor, categoria, descrição, dia relativo, status, processo idx, cliente idx)
 /// (dia do mês, direção, valor, categoria, descrição, cliente idx?)
 type SeedRecurring = (
@@ -518,6 +528,64 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
          WHERE description = 'Honorários contratuais' AND client_id = ?2",
         params![tx.last_insert_rowid(), client_ids[7]],
     )?;
+    // ---- publicações do DJEN (fictícias, para conhecer a aba Andamentos sem internet)
+    #[rustfmt::skip]
+    let pubs: [SeedPublication; 5] = [
+        (-1, Some(0), 0, "Intimação", "Despacho", "Procedimento Comum Cível",
+         "Vistos. Manifeste-se a parte autora, no prazo de 15 (quinze) dias, sobre a contestação e documentos juntados. Intime-se."),
+        (-2, Some(2), 2, "Intimação", "Decisão", "Ação Trabalhista — Rito Ordinário",
+         "Designo audiência de instrução para data a ser oportunamente informada. Ficam as partes intimadas para, no prazo de 5 (cinco) dias, apresentar rol de testemunhas."),
+        (-3, Some(8), 2, "Intimação", "Sentença", "Procedimento Comum Cível",
+         "Ante o exposto, JULGO PROCEDENTE o pedido, com resolução do mérito (art. 487, I, do CPC). Custas e honorários pela ré, fixados em 10% do valor da condenação. P.R.I."),
+        (-6, Some(13), 1, "Intimação", "Ato ordinatório", "Procedimento do Juizado Especial Cível",
+         "Nos termos da Portaria do Juízo, fica a parte autora intimada a recolher as custas da diligência do oficial de justiça, no prazo de 5 (cinco) dias."),
+        (-9, None, 1, "Edital", "Edital", "Inventário",
+         "EDITAL DE CITAÇÃO, com prazo de 30 (trinta) dias, dos interessados ausentes, incertos e desconhecidos, expedido nos autos do inventário em epígrafe."),
+    ];
+    for (i, (ago, case_idx, lawyer_idx, kind, doc, class, text)) in pubs.iter().enumerate() {
+        let (number, court): (String, String) = match case_idx {
+            Some(c) => tx.query_row(
+                "SELECT number, court FROM cases WHERE id = ?1",
+                [case_ids[*c]],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?,
+            None => (
+                "10045671220268260100".to_string(),
+                "TJSP — 2ª Vara da Família e Sucessões do Foro Central".to_string(),
+            ),
+        };
+        let (tribunal, organ) = court.split_once(" — ").unwrap_or(("TJSP", court.as_str()));
+        // `ago` dias úteis antes de hoje
+        let mut date = today;
+        for _ in 0..-*ago {
+            date -= Duration::days(1);
+            while date.weekday().number_from_monday() > 5 {
+                date -= Duration::days(1);
+            }
+        }
+        tx.execute(
+            "INSERT INTO publications (djen_id, hash, date, court, organ, kind, doc_type, class_name,
+                case_number, text, parties, lawyers_text, read_at)
+             VALUES (?1, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '[]', '[]', ?10)",
+            params![
+                900_000_001 + i as i64,
+                date.format("%Y-%m-%d").to_string(),
+                tribunal.replace("TRT-", "TRT").replace("TRF-", "TRF"),
+                organ,
+                kind,
+                doc,
+                class,
+                number,
+                format!("[DEMONSTRAÇÃO] {text}"),
+                (i >= 3).then(|| format!("{}T10:00:00", date.format("%Y-%m-%d"))),
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO publication_lawyers (publication_id, lawyer_id) VALUES (?1, ?2)",
+            params![tx.last_insert_rowid(), lawyer_ids[*lawyer_idx]],
+        )?;
+    }
+
     // NFS-e nos honorários já recebidos de clientes
     tx.execute(
         "UPDATE transactions SET nfse_number = substr(date, 1, 4) || '/' || printf('%04d', id)
@@ -649,6 +717,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!((contracts, bad), (2, 0));
+        // publicações de demonstração: todas ligadas a advogados, 4 a processos cadastrados
+        let pubs = crate::db::publications::list(&c, &Default::default()).unwrap();
+        assert_eq!(pubs.len(), 5);
+        assert_eq!(pubs.iter().filter(|p| p.case_id.is_some()).count(), 4);
+        assert!(pubs.iter().all(|p| p.lawyers.len() == 1));
 
         let mut stmt = c.prepare("SELECT kind, cpf_cnpj FROM clients").unwrap();
         let docs: Vec<(String, String)> = stmt

@@ -534,10 +534,57 @@ export interface SeedReport {
   transactions: number;
 }
 
+export interface Publication {
+  id: number;
+  djen_id: number;
+  hash: string | null;
+  /** AAAA-MM-DD (disponibilização no DJEN) */
+  date: string;
+  court: string | null;
+  organ: string | null;
+  kind: string | null;
+  doc_type: string | null;
+  class_name: string | null;
+  case_number: string | null;
+  text: string;
+  link: string | null;
+  parties: string[];
+  lawyers: string[];
+  case_id: number | null;
+  client_id: number | null;
+  client_name: string | null;
+  read_at: string | null;
+  task_id: number | null;
+  task_status: string | null;
+  fetched_at: string;
+}
+
+export interface PublicationFilter {
+  date_from?: string | null;
+  date_to?: string | null;
+  lawyer_id?: number | null;
+  query?: string | null;
+}
+
+export interface SyncResult {
+  fetched: number;
+  new: number;
+  lawyers: number;
+  errors: string[];
+  date_from: string;
+  date_to: string;
+}
+
+export interface PublicationsStatus {
+  last_sync: string | null;
+  unread: number;
+}
+
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   quit: () => call<void>("app_quit"),
   testNotification: () => call<void>("notifications_test"),
+  copyText: (text: string) => call<void>("clipboard_write", { text }),
   settings: {
     get: () => call<Settings>("settings_get"),
     set: (key: string, value: string) => call<void>("settings_set", { key, value }),
@@ -601,6 +648,16 @@ export const api = {
     create: (input: ContractInput) => call<ContractDetail>("contracts_create", { input }),
     update: (id: number, input: ContractUpdate) => call<ContractDetail>("contracts_update", { id, input }),
     remove: (id: number) => call<void>("contracts_delete", { id }),
+  },
+  publications: {
+    list: (filter: PublicationFilter) => call<Publication[]>("publications_list", { filter }),
+    get: (id: number) => call<Publication>("publications_get", { id }),
+    markRead: (id: number, read: boolean) => call<Publication>("publications_mark_read", { id, read }),
+    status: () => call<PublicationsStatus>("publications_status"),
+    createTask: (id: number, input: TaskInput) => call<Task>("publications_create_task", { id, input }),
+    /** Busca no DJEN (internet). */
+    fetch: (dateFrom: string, dateTo: string) => call<SyncResult>("publications_fetch", { dateFrom, dateTo }),
+    open: (id: number, target: "link" | "certidao") => call<void>("publications_open", { id, target }),
   },
   maintenance: {
     /** Abre o diálogo "Salvar"; null = cancelado. */

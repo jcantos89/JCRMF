@@ -1,5 +1,5 @@
 // Roteador mínimo baseado em hash (#/clientes, #/clientes/12).
-export type Section = "dashboard" | "clientes" | "processos" | "tarefas" | "financeiro" | "configuracoes";
+export type Section = "dashboard" | "clientes" | "processos" | "tarefas" | "financeiro" | "andamentos" | "configuracoes";
 
 export const SECTIONS: { id: Section; label: string; icon: string; key: string }[] = [
   { id: "dashboard", label: "Dashboard", icon: "home", key: "1" },
@@ -7,7 +7,8 @@ export const SECTIONS: { id: Section; label: string; icon: string; key: string }
   { id: "processos", label: "Processos", icon: "scale", key: "3" },
   { id: "tarefas", label: "Tarefas", icon: "check", key: "4" },
   { id: "financeiro", label: "Financeiro", icon: "wallet", key: "5" },
-  { id: "configuracoes", label: "Configurações", icon: "gear", key: "6" },
+  { id: "andamentos", label: "Andamentos", icon: "news", key: "6" },
+  { id: "configuracoes", label: "Configurações", icon: "gear", key: "7" },
 ];
 
 function parse(hash: string): { section: Section; param: string | null } {

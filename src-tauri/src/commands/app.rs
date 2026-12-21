@@ -49,3 +49,14 @@ pub fn notifications_test(app: AppHandle) {
         },
     );
 }
+
+/// Copia um texto montado no frontend para a área de transferência (o texto não vai para o log).
+#[tauri::command]
+pub fn clipboard_write(app: AppHandle, text: String) -> AppResult<()> {
+    if text.len() > 1_000_000 {
+        return Err(crate::error::AppError::validation(
+            "Texto grande demais para copiar.",
+        ));
+    }
+    super::copy_to_clipboard(&app, text)
+}

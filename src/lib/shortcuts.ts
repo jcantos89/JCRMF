@@ -27,7 +27,7 @@ export function handleGlobalKeydown(e: KeyboardEvent) {
   if (mod && !e.shiftKey && key === "n") {
     e.preventDefault();
     ui.paletteOpen = false;
-    const target = router.section === "dashboard" || router.section === "configuracoes" ? "clientes" : router.section;
+    const target = router.section === "dashboard" || router.section === "configuracoes" || router.section === "andamentos" ? "clientes" : router.section;
     if (target === "tarefas") {
       ui.quickTaskOpen = true;
     } else {
@@ -37,7 +37,7 @@ export function handleGlobalKeydown(e: KeyboardEvent) {
     }
     return;
   }
-  if (e.altKey && !mod && /^[1-6]$/.test(e.key)) {
+  if (e.altKey && !mod && /^[1-7]$/.test(e.key)) {
     e.preventDefault();
     const s = SECTIONS[Number(e.key) - 1];
     if (s) router.go(s.id);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
-  import { api, errorMessage, inTauri, type CollectionMessage, type ReminderMessage, type Task, type Transaction } from "./lib/api";
+  import { api, errorMessage, inTauri, type CollectionMessage, type ReminderMessage, type SyncResult, type Task, type Transaction } from "./lib/api";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
@@ -12,6 +12,7 @@
   import { handleGlobalKeydown } from "./lib/shortcuts";
   import { applyAccent, takeFlash, ui } from "./lib/ui.svelte";
   import { toast } from "./lib/toast.svelte";
+  import Andamentos from "./routes/Andamentos.svelte";
   import Clientes from "./routes/Clientes.svelte";
   import Configuracoes from "./routes/Configuracoes.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
@@ -19,7 +20,7 @@
   import Processos from "./routes/Processos.svelte";
   import Tarefas from "./routes/Tarefas.svelte";
 
-  const pages = { dashboard: Dashboard, clientes: Clientes, processos: Processos, tarefas: Tarefas, financeiro: Financeiro, configuracoes: Configuracoes };
+  const pages = { dashboard: Dashboard, clientes: Clientes, processos: Processos, tarefas: Tarefas, financeiro: Financeiro, andamentos: Andamentos, configuracoes: Configuracoes };
   let Page = $derived(pages[router.section]);
 
   if (inTauri) {
@@ -48,6 +49,15 @@
     // Aviso de cobrança (recebível que vence amanhã); o clique na notificação abre o lançamento.
     listen<CollectionMessage>("collection", (e) => {
       toast(`${e.payload.title} — ${e.payload.body.replace("\n", " · ")}`, "info", 12000);
+    });
+    // Andamentos: contador de não lidas e aviso da busca automática do dia no DJEN.
+    api.publications.status().then((s) => (ui.pubUnread = s.unread)).catch(() => {});
+    listen<SyncResult>("publications-synced", (e) => {
+      api.publications.status().then((s) => (ui.pubUnread = s.unread)).catch(() => {});
+      const n = e.payload.new;
+      if (n > 0 && router.section !== "andamentos") {
+        toast(`${n} publicaç${n > 1 ? "ões novas" : "ão nova"} no DJEN — veja em Andamentos (Alt+6).`, "info", 10000);
+      }
     });
     listen<number>("open-transaction", async (e) => {
       try {
