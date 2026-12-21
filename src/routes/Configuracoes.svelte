@@ -9,6 +9,21 @@
   let info = $state<AppInfo | null>(null);
   let saving = $state(false);
   let nameError = $state("");
+  let hasData = $state(true);
+  let seeding = $state(false);
+
+  async function seed() {
+    seeding = true;
+    try {
+      const r = await api.dev.seed();
+      toast(`Dados de exemplo carregados: ${r.clients} clientes, ${r.cases} processos, ${r.tasks} tarefas, ${r.transactions} lançamentos.`);
+      hasData = true;
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      seeding = false;
+    }
+  }
 
   const PRESETS = ["#1f6feb", "#0f766e", "#7c3aed", "#b45309", "#be123c", "#334155"];
 
@@ -19,6 +34,7 @@
       accent = s.accent_color ?? "#1f6feb";
       defaultOab = s.default_oab ?? "";
       info = await api.appInfo();
+      hasData = await api.dev.hasData();
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -84,6 +100,14 @@
   <section class="card form">
     <h2>Dados e backup</h2>
     <p class="muted">Seus dados ficam somente neste computador. Exportação/importação de backup chega na Fase 7.</p>
+    <div class="demo">
+      <div>
+        <strong>Dados de demonstração</strong>
+        <p class="muted">10 clientes, 12 processos, 15 tarefas e 24 lançamentos fictícios para explorar o app.
+          Disponível apenas com o banco vazio.</p>
+      </div>
+      <button onclick={seed} disabled={hasData || seeding}>{seeding ? "Carregando…" : "Carregar exemplos"}</button>
+    </div>
     {#if info}
       <dl>
         <dt>Pasta de dados</dt><dd><code>{info.data_dir}</code></dd>
@@ -101,6 +125,8 @@
   .swatch { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
   .swatch.sel { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
   input[type="color"] { width: 44px; height: 32px; padding: 2px; }
+  .demo { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 0.75rem 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .demo p { margin: 0.2rem 0 0; font-size: 0.9rem; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0; font-size: 0.9rem; }
   dt { color: var(--text-muted); }
   dd { margin: 0; word-break: break-all; }

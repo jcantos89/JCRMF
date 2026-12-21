@@ -8,7 +8,15 @@
     title,
     children,
     footer,
-  }: { open: boolean; title: string; children: Snippet; footer?: Snippet } = $props();
+    onsubmitshortcut,
+  }: {
+    open: boolean;
+    title: string;
+    children: Snippet;
+    footer?: Snippet;
+    /** Chamado com Ctrl+Enter ou Ctrl+S dentro do painel. */
+    onsubmitshortcut?: () => void;
+  } = $props();
 
   let panel = $state<HTMLElement>();
   let restoreFocus: HTMLElement | null = null;
@@ -16,14 +24,20 @@
   $effect(() => {
     if (open && panel) {
       restoreFocus = document.activeElement as HTMLElement | null;
-      const first = panel.querySelector<HTMLElement>("input, select, textarea, button:not(.close)");
+      const first =
+        panel.querySelector<HTMLElement>("[data-autofocus]") ??
+        panel.querySelector<HTMLElement>("input, select, textarea, button:not(.close)");
       (first ?? panel).focus();
       return () => restoreFocus?.focus();
     }
   });
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
+    if (onsubmitshortcut && (e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.key.toLowerCase() === "s")) {
+      e.preventDefault();
+      e.stopPropagation();
+      onsubmitshortcut();
+    } else if (e.key === "Escape") {
       e.stopPropagation();
       open = false;
     } else if (e.key === "Tab" && panel) {

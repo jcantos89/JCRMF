@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isValidCNJ, isValidCNPJ, isValidCPF, maskCEP, maskCNJ, maskCNPJ, maskCPF } from "./documents";
+import {
+  formatDoc, isValidCNJ, isValidCNPJ, isValidCPF, maskCEP, maskCNJ, maskCNPJ, maskCPF, maskDoc, maskPhone,
+} from "./documents";
 
 describe("CPF", () => {
   it("valida dígitos verificadores", () => {
@@ -50,4 +52,18 @@ describe("CNJ", () => {
 
 describe("CEP", () => {
   it("máscara", () => expect(maskCEP("01310100")).toBe("01310-100"));
+});
+
+describe("telefone e documento", () => {
+  it("máscara de telefone fixo e celular", () => {
+    expect(maskPhone("1133334444")).toBe("(11) 3333-4444");
+    expect(maskPhone("11987654321")).toBe("(11) 98765-4321");
+    expect(maskPhone("119")).toBe("(11) 9");
+  });
+  it("formata documento pelo tamanho", () => {
+    expect(formatDoc("52998224725")).toBe("529.982.247-25");
+    expect(formatDoc("11222333000181")).toBe("11.222.333/0001-81");
+    expect(formatDoc(null)).toBe("");
+    expect(maskDoc("PJ", "12abc34501de35")).toBe("12.ABC.345/01DE-35");
+  });
 });

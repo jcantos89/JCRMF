@@ -1,8 +1,13 @@
 <script lang="ts">
-  import SectionScaffold from "../lib/components/SectionScaffold.svelte";
+  import { router } from "../lib/router.svelte";
+  import ClienteDetalhe from "./ClienteDetalhe.svelte";
+  import ClientesLista from "./ClientesLista.svelte";
+
+  let id = $derived(router.param && /^\d+$/.test(router.param) ? Number(router.param) : null);
 </script>
 
-<SectionScaffold section="clientes" title="Clientes" subtitle="Pessoas físicas e jurídicas atendidas pelo escritório."
-  primary="Novo cliente" icon="users" phase={2}
-  emptyTitle="Nenhum cliente ainda"
-  emptyText="Cadastre seu primeiro cliente para começar a vincular processos, tarefas e honorários." />
+{#if id !== null}
+  <ClienteDetalhe {id} />
+{:else}
+  <ClientesLista />
+{/if}

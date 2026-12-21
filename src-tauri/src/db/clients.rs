@@ -1,0 +1,620 @@
+//! Repositório de clientes.
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+
+use crate::domain::{address, documents};
+use crate::error::{AppError, AppResult};
+
+#[derive(Debug, Serialize, Clone)]
+pub struct Client {
+    pub id: i64,
+    pub kind: String,
+    pub name: String,
+    pub cpf_cnpj: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub address: Option<String>,
+    pub cep: Option<String>,
+    pub city: Option<String>,
+    pub state: Option<String>,
+    pub notes: Option<String>,
+    pub created_at: String,
+    pub archived: bool,
+}
+
+/// Dados enviados pelo formulário. Campos vazios viram NULL.
+#[derive(Debug, Deserialize, Default, Clone)]
+pub struct ClientInput {
+    pub kind: String,
+    pub name: String,
+    pub cpf_cnpj: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub address: Option<String>,
+    pub cep: Option<String>,
+    pub city: Option<String>,
+    pub state: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ClientFilter {
+    pub query: Option<String>,
+    /// "PF" | "PJ" | None (todos)
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ClientListItem {
+    pub id: i64,
+    pub kind: String,
+    pub name: String,
+    pub cpf_cnpj: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub city: Option<String>,
+    pub state: Option<String>,
+    pub archived: bool,
+    pub active_cases: i64,
+    pub open_tasks: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CaseSummary {
+    pub id: i64,
+    pub number: Option<String>,
+    pub area: String,
+    pub status: String,
+    pub court: Option<String>,
+    pub opposing_party: Option<String>,
+    pub opened_at: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TaskSummary {
+    pub id: i64,
+    pub title: String,
+    pub due_date: Option<String>,
+    pub priority: String,
+    pub status: String,
+    pub case_id: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TxSummary {
+    pub id: i64,
+    pub date: String,
+    pub direction: String,
+    pub amount_cents: i64,
+    pub category: String,
+    pub description: Option<String>,
+    pub status: String,
+    pub case_id: Option<i64>,
+}
+
+#[derive(Debug, Serialize, Default, PartialEq, Eq)]
+pub struct ClientFinance {
+    pub received: i64,
+    pub paid: i64,
+    pub to_receive: i64,
+    pub to_pay: i64,
+    /// recebido − pago (resultado realizado do cliente)
+    pub result: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ClientDetail {
+    pub client: Client,
+    pub cases: Vec<CaseSummary>,
+    pub tasks: Vec<TaskSummary>,
+    pub transactions: Vec<TxSummary>,
+    pub finance: ClientFinance,
+}
+
+// ---------------------------------------------------------------- validação
+
+fn clean(s: Option<String>) -> Option<String> {
+    s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+fn digits(s: Option<String>) -> Option<String> {
+    clean(s)
+        .map(|v| v.chars().filter(char::is_ascii_digit).collect::<String>())
+        .filter(|v| !v.is_empty())
+}
+
+/// Normaliza e valida. Devolve a entrada pronta para gravar.
+pub fn validate(input: ClientInput) -> AppResult<ClientInput> {
+    let kind = input.kind.trim().to_uppercase();
+    if kind != "PF" && kind != "PJ" {
+        return Err(AppError::validation(
+            "Escolha Pessoa Física ou Pessoa Jurídica.",
+        ));
+    }
+    let name = input.name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.chars().count() < 2 {
+        return Err(AppError::validation("Informe o nome do cliente."));
+    }
+    if name.chars().count() > 200 {
+        return Err(AppError::validation(
+            "Nome muito longo (máx. 200 caracteres).",
+        ));
+    }
+
+    let cpf_cnpj = clean(input.cpf_cnpj)
+        .map(|v| documents::normalize(&v))
+        .filter(|v| !v.is_empty());
+    if let Some(doc) = &cpf_cnpj {
+        if !documents::is_valid_for_kind(&kind, doc) {
+            return Err(AppError::validation(if kind == "PF" {
+                "CPF inválido."
+            } else {
+                "CNPJ inválido."
+            }));
+        }
+    }
+
+    let email = clean(input.email).map(|e| e.to_lowercase());
+    if let Some(e) = &email {
+        if !address::is_plausible_email(e) {
+            return Err(AppError::validation("E-mail inválido."));
+        }
+    }
+
+    let phone = digits(input.phone);
+    if let Some(p) = &phone {
+        if !(10..=13).contains(&p.len()) {
+            return Err(AppError::validation("Telefone inválido. Use DDD + número."));
+        }
+    }
+
+    let cep = digits(input.cep);
+    if let Some(c) = &cep {
+        if !address::is_valid_cep(c) {
+            return Err(AppError::validation("CEP inválido."));
+        }
+    }
+
+    let state = clean(input.state).map(|s| s.to_uppercase());
+    if let Some(uf) = &state {
+        if !address::is_valid_uf(uf) {
+            return Err(AppError::validation("UF inválida."));
+        }
+    }
+
+    Ok(ClientInput {
+        kind,
+        name,
+        cpf_cnpj,
+        email,
+        phone,
+        address: clean(input.address),
+        cep,
+        city: clean(input.city),
+        state,
+        notes: clean(input.notes),
+    })
+}
+
+fn ensure_unique_doc(
+    conn: &Connection,
+    doc: &Option<String>,
+    except_id: Option<i64>,
+) -> AppResult<()> {
+    if let Some(d) = doc {
+        let other: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM clients WHERE cpf_cnpj = ?1 AND id <> ?2",
+                params![d, except_id.unwrap_or(-1)],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if other.is_some() {
+            return Err(AppError::validation(
+                "Já existe um cliente com este CPF/CNPJ.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- CRUD
+
+const CLIENT_COLS: &str =
+    "id, kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes, created_at, archived";
+
+fn map_client(r: &Row<'_>) -> rusqlite::Result<Client> {
+    Ok(Client {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        name: r.get(2)?,
+        cpf_cnpj: r.get(3)?,
+        email: r.get(4)?,
+        phone: r.get(5)?,
+        address: r.get(6)?,
+        cep: r.get(7)?,
+        city: r.get(8)?,
+        state: r.get(9)?,
+        notes: r.get(10)?,
+        created_at: r.get(11)?,
+        archived: r.get(12)?,
+    })
+}
+
+pub fn get(conn: &Connection, id: i64) -> AppResult<Client> {
+    Ok(conn.query_row(
+        &format!("SELECT {CLIENT_COLS} FROM clients WHERE id = ?1"),
+        [id],
+        map_client,
+    )?)
+}
+
+pub fn create(conn: &Connection, input: ClientInput) -> AppResult<Client> {
+    let c = validate(input)?;
+    ensure_unique_doc(conn, &c.cpf_cnpj, None)?;
+    conn.execute(
+        "INSERT INTO clients (kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            c.kind, c.name, c.cpf_cnpj, c.email, c.phone, c.address, c.cep, c.city, c.state,
+            c.notes
+        ],
+    )?;
+    get(conn, conn.last_insert_rowid())
+}
+
+pub fn update(conn: &Connection, id: i64, input: ClientInput) -> AppResult<Client> {
+    let c = validate(input)?;
+    ensure_unique_doc(conn, &c.cpf_cnpj, Some(id))?;
+    let n = conn.execute(
+        "UPDATE clients SET kind=?1, name=?2, cpf_cnpj=?3, email=?4, phone=?5, address=?6, cep=?7,
+                city=?8, state=?9, notes=?10 WHERE id=?11",
+        params![
+            c.kind, c.name, c.cpf_cnpj, c.email, c.phone, c.address, c.cep, c.city, c.state,
+            c.notes, id
+        ],
+    )?;
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    get(conn, id)
+}
+
+pub fn set_archived(conn: &Connection, id: i64, archived: bool) -> AppResult<Client> {
+    let n = conn.execute(
+        "UPDATE clients SET archived = ?1 WHERE id = ?2",
+        params![archived, id],
+    )?;
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    get(conn, id)
+}
+
+/// Exclui somente clientes sem processos nem lançamentos — do contrário, arquive.
+pub fn delete(conn: &Connection, id: i64) -> AppResult<()> {
+    let (cases, txs): (i64, i64) = conn.query_row(
+        "SELECT (SELECT COUNT(*) FROM cases WHERE client_id = ?1),
+                (SELECT COUNT(*) FROM transactions WHERE client_id = ?1)",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if cases > 0 || txs > 0 {
+        return Err(AppError::validation(
+            "Este cliente tem processos ou lançamentos vinculados. Arquive-o em vez de excluir.",
+        ));
+    }
+    let n = conn.execute("DELETE FROM clients WHERE id = ?1", [id])?;
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+pub fn list(conn: &Connection, f: &ClientFilter) -> AppResult<Vec<ClientListItem>> {
+    let q = f.query.as_deref().map(str::trim).unwrap_or("");
+    let like = if q.is_empty() {
+        "%".to_string()
+    } else {
+        format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    };
+    let qdigits = documents::normalize(q);
+    let doc_like = if qdigits.len() >= 3 {
+        format!("%{qdigits}%")
+    } else {
+        "\u{0}".into()
+    };
+    let kind = f.kind.as_deref().filter(|k| *k == "PF" || *k == "PJ");
+
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.kind, c.name, c.cpf_cnpj, c.email, c.phone, c.city, c.state, c.archived,
+                (SELECT COUNT(*) FROM cases k WHERE k.client_id = c.id AND k.status IN ('Ativo','Suspenso')),
+                (SELECT COUNT(*) FROM tasks t WHERE t.status <> 'Concluída' AND (t.client_id = c.id
+                    OR t.case_id IN (SELECT id FROM cases WHERE client_id = c.id)))
+         FROM clients c
+         WHERE c.archived = ?1
+           AND (?2 IS NULL OR c.kind = ?2)
+           AND (c.name LIKE ?3 ESCAPE '\\' OR c.email LIKE ?3 ESCAPE '\\' OR c.city LIKE ?3 ESCAPE '\\'
+                OR c.cpf_cnpj LIKE ?4 OR c.phone LIKE ?4 OR c.state = upper(?5))
+         ORDER BY c.name COLLATE NOCASE
+         LIMIT 1000",
+    )?;
+    let rows = stmt.query_map(params![f.archived, kind, like, doc_like, q], |r| {
+        Ok(ClientListItem {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            name: r.get(2)?,
+            cpf_cnpj: r.get(3)?,
+            email: r.get(4)?,
+            phone: r.get(5)?,
+            city: r.get(6)?,
+            state: r.get(7)?,
+            archived: r.get(8)?,
+            active_cases: r.get(9)?,
+            open_tasks: r.get(10)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn detail(conn: &Connection, id: i64) -> AppResult<ClientDetail> {
+    let client = get(conn, id)?;
+
+    let mut stmt = conn.prepare(
+        "SELECT id, number, area, status, court, opposing_party, opened_at FROM cases
+         WHERE client_id = ?1 ORDER BY (status IN ('Ativo','Suspenso')) DESC, opened_at DESC",
+    )?;
+    let cases = stmt
+        .query_map([id], |r| {
+            Ok(CaseSummary {
+                id: r.get(0)?,
+                number: r.get(1)?,
+                area: r.get(2)?,
+                status: r.get(3)?,
+                court: r.get(4)?,
+                opposing_party: r.get(5)?,
+                opened_at: r.get(6)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+
+    let mut stmt = conn.prepare(
+        "SELECT id, title, due_date, priority, status, case_id FROM tasks
+         WHERE client_id = ?1 OR case_id IN (SELECT id FROM cases WHERE client_id = ?1)
+         ORDER BY (status = 'Concluída'), due_date IS NULL, due_date",
+    )?;
+    let tasks = stmt
+        .query_map([id], |r| {
+            Ok(TaskSummary {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                due_date: r.get(2)?,
+                priority: r.get(3)?,
+                status: r.get(4)?,
+                case_id: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+
+    let mut stmt = conn.prepare(
+        "SELECT id, date, direction, amount_cents, category, description, status, case_id FROM transactions
+         WHERE client_id = ?1 OR case_id IN (SELECT id FROM cases WHERE client_id = ?1)
+         ORDER BY date DESC, id DESC",
+    )?;
+    let transactions: Vec<TxSummary> = stmt
+        .query_map([id], |r| {
+            Ok(TxSummary {
+                id: r.get(0)?,
+                date: r.get(1)?,
+                direction: r.get(2)?,
+                amount_cents: r.get(3)?,
+                category: r.get(4)?,
+                description: r.get(5)?,
+                status: r.get(6)?,
+                case_id: r.get(7)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+
+    let finance = summarize(&transactions);
+    Ok(ClientDetail {
+        client,
+        cases,
+        tasks,
+        transactions,
+        finance,
+    })
+}
+
+fn summarize(txs: &[TxSummary]) -> ClientFinance {
+    let mut f = ClientFinance::default();
+    for t in txs {
+        let settled = t.status != "Previsto";
+        match (t.direction.as_str(), settled) {
+            ("in", true) => f.received += t.amount_cents,
+            ("in", false) => f.to_receive += t.amount_cents,
+            ("out", true) => f.paid += t.amount_cents,
+            (_, _) => f.to_pay += t.amount_cents,
+        }
+    }
+    f.result = f.received - f.paid;
+    f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Db;
+
+    fn pf(name: &str, doc: &str) -> ClientInput {
+        ClientInput {
+            kind: "PF".into(),
+            name: name.into(),
+            cpf_cnpj: Some(doc.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn create_normalizes_fields() {
+        let db = Db::open_in_memory().unwrap();
+        let c = db.conn().unwrap();
+        let input = ClientInput {
+            kind: "pf".into(),
+            name: "  Maria   da  Silva ".into(),
+            cpf_cnpj: Some("529.982.247-25".into()),
+            email: Some(" Maria@Exemplo.COM ".into()),
+            phone: Some("(11) 98765-4321".into()),
+            cep: Some("01310-100".into()),
+            state: Some("sp".into()),
+            city: Some("".into()),
+            ..Default::default()
+        };
+        let cl = create(&c, input).unwrap();
+        assert_eq!(cl.kind, "PF");
+        assert_eq!(cl.name, "Maria da Silva");
+        assert_eq!(cl.cpf_cnpj.as_deref(), Some("52998224725"));
+        assert_eq!(cl.email.as_deref(), Some("maria@exemplo.com"));
+        assert_eq!(cl.phone.as_deref(), Some("11987654321"));
+        assert_eq!(cl.cep.as_deref(), Some("01310100"));
+        assert_eq!(cl.state.as_deref(), Some("SP"));
+        assert_eq!(cl.city, None);
+    }
+
+    #[test]
+    fn rejects_invalid_input() {
+        let db = Db::open_in_memory().unwrap();
+        let c = db.conn().unwrap();
+        assert!(create(&c, pf("Fulano", "529.982.247-24")).is_err());
+        assert!(create(&c, pf("X", "")).is_err());
+        // CNPJ em pessoa física
+        assert!(create(&c, pf("Fulano", "11.222.333/0001-81")).is_err());
+        let bad_email = ClientInput {
+            email: Some("a@b".into()),
+            ..pf("Fulano", "")
+        };
+        assert!(create(&c, bad_email).is_err());
+    }
+
+    #[test]
+    fn duplicate_document_is_rejected_with_friendly_message() {
+        let db = Db::open_in_memory().unwrap();
+        let c = db.conn().unwrap();
+        let a = create(&c, pf("Ana", "52998224725")).unwrap();
+        let err = create(&c, pf("Outra Ana", "529.982.247-25")).unwrap_err();
+        assert!(err.to_string().contains("CPF/CNPJ"));
+        // atualizar o próprio registro mantendo o documento é permitido
+        assert!(update(&c, a.id, pf("Ana Paula", "52998224725")).is_ok());
+    }
+
+    #[test]
+    fn list_filters_and_archive() {
+        let db = Db::open_in_memory().unwrap();
+        let c = db.conn().unwrap();
+        let a = create(&c, pf("Ana Souza", "52998224725")).unwrap();
+        create(
+            &c,
+            ClientInput {
+                kind: "PJ".into(),
+                name: "Souza Ltda".into(),
+                state: Some("SP".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let all = list(&c, &ClientFilter::default()).unwrap();
+        assert_eq!(all.len(), 2);
+        let pj = list(
+            &c,
+            &ClientFilter {
+                kind: Some("PJ".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(pj.len(), 1);
+        let by_doc = list(
+            &c,
+            &ClientFilter {
+                query: Some("529.982".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_doc[0].id, a.id);
+        let by_uf = list(
+            &c,
+            &ClientFilter {
+                query: Some("sp".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_uf.len(), 1);
+        set_archived(&c, a.id, true).unwrap();
+        assert_eq!(list(&c, &ClientFilter::default()).unwrap().len(), 1);
+        assert_eq!(
+            list(
+                &c,
+                &ClientFilter {
+                    archived: true,
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+            .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn delete_blocked_when_linked_and_detail_sums_finance() {
+        let db = Db::open_in_memory().unwrap();
+        let c = db.conn().unwrap();
+        let a = create(&c, pf("Ana", "")).unwrap();
+        c.execute(
+            "INSERT INTO cases (id, client_id, area) VALUES (10, ?1, 'Cível')",
+            [a.id],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO transactions (account_id, direction, amount_cents, category, date, client_id, status)
+             VALUES (1, 'in', 500000, 'Honorários', '2026-01-10', ?1, 'Recebido'),
+                    (1, 'in', 200000, 'Honorários', '2026-02-10', ?1, 'Previsto')",
+            [a.id],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO transactions (account_id, direction, amount_cents, category, date, case_id, status)
+             VALUES (1, 'out', 15000, 'Custas processuais', '2026-01-12', 10, 'Pago')",
+            [],
+        )
+        .unwrap();
+        assert!(delete(&c, a.id).is_err());
+        let d = detail(&c, a.id).unwrap();
+        assert_eq!(d.cases.len(), 1);
+        assert_eq!(d.transactions.len(), 3);
+        assert_eq!(
+            d.finance,
+            ClientFinance {
+                received: 500000,
+                paid: 15000,
+                to_receive: 200000,
+                to_pay: 0,
+                result: 485000
+            }
+        );
+
+        let b = create(&c, pf("Bia", "")).unwrap();
+        delete(&c, b.id).unwrap();
+        assert!(matches!(get(&c, b.id), Err(AppError::NotFound)));
+    }
+}

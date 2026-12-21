@@ -3,7 +3,7 @@ import type { Section } from "./router.svelte";
 
 class Ui {
   paletteOpen = $state(false);
-  /** Seção que pediu "novo registro" (Ctrl+N). As telas observam isto. */
+  /** Pedido de "novo registro" (Ctrl+N / paleta). A tela da seção consome (zera) ao abrir o painel. */
   newRequest = $state<{ section: Section; n: number } | null>(null);
   quickTaskOpen = $state(false);
   firmName = $state("Meu Escritório");

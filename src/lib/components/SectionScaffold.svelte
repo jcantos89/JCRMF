@@ -28,13 +28,12 @@
   } = $props();
 
   let panelOpen = $state(false);
-  let lastSeen = 0;
 
   // Ctrl+N / paleta → abre o painel desta seção.
   $effect(() => {
     const r = ui.newRequest;
-    if (r && r.section === section && r.n !== lastSeen) {
-      lastSeen = r.n;
+    if (r && r.section === section) {
+      ui.newRequest = null; // consome o pedido
       panelOpen = true;
     }
   });

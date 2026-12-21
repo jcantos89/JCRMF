@@ -62,3 +62,24 @@ export function isValidCNJ(input: string): boolean {
   const calc = 98 - mod97(seq + rest + "00");
   return calc.toString().padStart(2, "0") === dv;
 }
+
+/** (11) 98765-4321 ou (11) 3333-4444 conforme a quantidade de dígitos. */
+export function maskPhone(s: string): string {
+  const d = onlyDigits(s).slice(0, 11);
+  return d.length <= 10 ? applyMask(d, "(##) ####-####") : applyMask(d, "(##) #####-####");
+}
+
+/** Máscara de documento conforme o tipo de pessoa. */
+export const maskDoc = (kind: "PF" | "PJ", s: string) => (kind === "PF" ? maskCPF(s) : maskCNPJ(s));
+
+/** Exibição de documento já gravado (só dígitos/letras) — escolhe pelo tamanho. */
+export function formatDoc(s: string | null | undefined): string {
+  if (!s) return "";
+  const n = normalizeDoc(s);
+  return n.length === 11 ? maskCPF(n) : n.length === 14 ? maskCNPJ(n) : n;
+}
+
+export const UFS = [
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR",
+  "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+] as const;

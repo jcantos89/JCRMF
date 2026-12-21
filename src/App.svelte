@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, inTauri } from "./lib/api";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
+  import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import SlideOver from "./lib/components/SlideOver.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
@@ -52,6 +53,7 @@
     <button onclick={() => (ui.quickTaskOpen = false)}>Fechar</button>
   {/snippet}
 </SlideOver>
+<ConfirmDialog />
 <Toasts />
 
 <style>

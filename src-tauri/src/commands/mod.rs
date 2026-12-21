@@ -2,5 +2,7 @@
 //! valida entrada, chama o repositório em `db::`, devolve `AppResult`.
 
 pub mod app;
+pub mod clients;
+pub mod dev;
 pub mod search;
 pub mod settings;

@@ -46,6 +46,14 @@ pub fn run() {
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::search::global_search,
+            commands::clients::clients_list,
+            commands::clients::clients_detail,
+            commands::clients::clients_create,
+            commands::clients::clients_update,
+            commands::clients::clients_set_archived,
+            commands::clients::clients_delete,
+            commands::dev::seed_demo,
+            commands::dev::has_data,
         ])
         .build(tauri::generate_context!());
 

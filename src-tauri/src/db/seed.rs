@@ -1,0 +1,424 @@
+//! Dados de demonstração (nomes fictícios, CPF/CNPJ e CNJ com DV válidos).
+//! Datas são relativas a hoje, para o dashboard sempre parecer "vivo".
+
+use chrono::{Duration, Local, NaiveDate};
+use rusqlite::{params, Connection};
+use serde::Serialize;
+
+use crate::domain::{cnj, documents};
+use crate::error::{AppError, AppResult};
+
+#[derive(Debug, Serialize, Default, PartialEq, Eq)]
+pub struct SeedReport {
+    pub lawyers: usize,
+    pub clients: usize,
+    pub cases: usize,
+    pub events: usize,
+    pub tasks: usize,
+    pub transactions: usize,
+}
+
+/// (título, prazo relativo, prioridade, status, processo idx, cliente idx)
+type SeedTask = (
+    &'static str,
+    i64,
+    &'static str,
+    &'static str,
+    Option<usize>,
+    Option<usize>,
+);
+/// (conta banco?, direção, valor, categoria, descrição, dia relativo, status, processo idx, cliente idx)
+type SeedTx = (
+    bool,
+    &'static str,
+    i64,
+    &'static str,
+    &'static str,
+    i64,
+    &'static str,
+    Option<usize>,
+    Option<usize>,
+);
+
+fn d(today: NaiveDate, offset_days: i64) -> String {
+    (today + Duration::days(offset_days))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+pub fn has_data(conn: &Connection) -> AppResult<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT (SELECT COUNT(*) FROM clients) + (SELECT COUNT(*) FROM transactions)",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+pub fn seed_demo(conn: &mut Connection) -> AppResult<SeedReport> {
+    seed_demo_at(conn, Local::now().date_naive())
+}
+
+pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedReport> {
+    if has_data(conn)? {
+        return Err(AppError::validation(
+            "Já existem dados cadastrados. Os dados de demonstração só podem ser carregados em um banco vazio.",
+        ));
+    }
+    let tx = conn.transaction()?;
+    let mut rep = SeedReport::default();
+
+    // ---- advogados
+    let lawyers = [
+        ("Dra. Helena Duarte", "SP 245.118", "helena@exemplo.adv.br"),
+        ("Dr. Rafael Moreira", "SP 312.907", "rafael@exemplo.adv.br"),
+        (
+            "Dra. Camila Nogueira",
+            "RJ 198.443",
+            "camila@exemplo.adv.br",
+        ),
+    ];
+    let mut lawyer_ids = vec![];
+    for (name, oab, email) in lawyers {
+        tx.execute(
+            "INSERT INTO lawyers (name, oab, email) VALUES (?1, ?2, ?3)",
+            params![name, oab, email],
+        )?;
+        lawyer_ids.push(tx.last_insert_rowid());
+    }
+    rep.lawyers = lawyer_ids.len();
+
+    // ---- conta bancária extra
+    tx.execute(
+        "INSERT OR IGNORE INTO accounts (name, kind, opening_balance) VALUES ('Banco — Conta PJ', 'bank', 1500000)",
+        [],
+    )?;
+    let bank_id: i64 = tx.query_row(
+        "SELECT id FROM accounts WHERE name = 'Banco — Conta PJ'",
+        [],
+        |r| r.get(0),
+    )?;
+    let cash_id: i64 = tx.query_row(
+        "SELECT id FROM accounts WHERE kind = 'cash' ORDER BY id LIMIT 1",
+        [],
+        |r| r.get(0),
+    )?;
+
+    // ---- clientes: (tipo, nome, base do documento, e-mail, telefone, cidade, UF, CEP)
+    let clients = [
+        (
+            "PF",
+            "Maria Aparecida Santos",
+            "123456789",
+            "maria.santos@email.com",
+            "11987654321",
+            "São Paulo",
+            "SP",
+            "01310100",
+        ),
+        (
+            "PF",
+            "João Pedro Oliveira",
+            "234567891",
+            "joao.oliveira@email.com",
+            "11976543210",
+            "Campinas",
+            "SP",
+            "13010000",
+        ),
+        (
+            "PF",
+            "Ana Beatriz Costa",
+            "345678912",
+            "ana.costa@email.com",
+            "21998765432",
+            "Rio de Janeiro",
+            "RJ",
+            "20040002",
+        ),
+        (
+            "PF",
+            "Carlos Eduardo Lima",
+            "456789123",
+            "carlos.lima@email.com",
+            "31991234567",
+            "Belo Horizonte",
+            "MG",
+            "30130010",
+        ),
+        (
+            "PF",
+            "Fernanda Ribeiro Alves",
+            "567891234",
+            "fernanda.alves@email.com",
+            "41999887766",
+            "Curitiba",
+            "PR",
+            "80010000",
+        ),
+        (
+            "PF",
+            "Roberto Carlos Ferreira",
+            "678912345",
+            "",
+            "11955554444",
+            "Santos",
+            "SP",
+            "11010000",
+        ),
+        (
+            "PF",
+            "Luciana Martins Rocha",
+            "789123456",
+            "luciana.rocha@email.com",
+            "51988776655",
+            "Porto Alegre",
+            "RS",
+            "90010000",
+        ),
+        (
+            "PJ",
+            "Padaria Pão Dourado Ltda",
+            "123456780001",
+            "contato@paodourado.com.br",
+            "1133334444",
+            "São Paulo",
+            "SP",
+            "04538132",
+        ),
+        (
+            "PJ",
+            "TechSul Sistemas S.A.",
+            "987654320001",
+            "juridico@techsul.com.br",
+            "4830301234",
+            "Florianópolis",
+            "SC",
+            "88010000",
+        ),
+        (
+            "PJ",
+            "Construtora Horizonte Ltda",
+            "45ABC6780001",
+            "adm@horizonte.eng.br",
+            "6132225555",
+            "Brasília",
+            "DF",
+            "70040010",
+        ),
+    ];
+    let mut client_ids = vec![];
+    for (i, (kind, name, base, email, phone, city, uf, cep)) in clients.iter().enumerate() {
+        let doc = if *kind == "PF" {
+            documents::cpf_from_base(base)
+        } else {
+            documents::cnpj_from_base(base)
+        };
+        let email = (!email.is_empty()).then_some(*email);
+        tx.execute(
+            "INSERT INTO clients (kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                kind,
+                name,
+                doc,
+                email,
+                phone,
+                format!("Rua Exemplo, {}", 100 + i * 37),
+                cep,
+                city,
+                uf,
+                (i % 3 == 0).then_some("Cliente indicado por parceiro."),
+                format!("{}T09:00:00", d(today, -200 + i as i64 * 15)),
+            ],
+        )?;
+        client_ids.push(tx.last_insert_rowid());
+    }
+    rep.clients = client_ids.len();
+
+    // ---- processos: (cliente idx, seq, ano, J, TR, origem, tribunal, área, status, parte contrária, valor, aberto há N dias)
+    #[rustfmt::skip]
+    let cases = [
+        (0, "1012345", "2025", "8", "26", "0100", "TJSP — 3ª Vara Cível do Foro Central", "Consumidor", "Ativo", "Banco Alfa S.A.", 4_500_000, 180),
+        (0, "1023456", "2024", "8", "26", "0002", "TJSP — 1ª Vara de Família", "Família", "Encerrado", "José Santos", 0, 600),
+        (1, "1000789", "2025", "5", "15", "0001", "TRT-15 — 1ª Vara do Trabalho de Campinas", "Trabalhista", "Ativo", "Mercado Bom Preço Ltda", 8_750_000, 150),
+        (2, "5001234", "2024", "4", "02", "5101", "TRF-2 — 5ª Vara Federal Previdenciária", "Previdenciário", "Ativo", "INSS", 6_300_000, 320),
+        (3, "1004567", "2025", "8", "13", "0024", "TJMG — 12ª Vara Cível de BH", "Cível", "Suspenso", "Imobiliária Central", 12_000_000, 260),
+        (4, "0001122", "2025", "8", "16", "0001", "TJPR — 2ª Vara Criminal de Curitiba", "Criminal", "Ativo", "Ministério Público do PR", 0, 90),
+        (5, "1007788", "2023", "8", "26", "0562", "TJSP — 4ª Vara Cível de Santos", "Cível", "Arquivado", "Auto Peças Litoral", 1_850_000, 900),
+        (6, "5009876", "2025", "8", "21", "0001", "TJRS — 7ª Vara de Família", "Família", "Ativo", "Marcos Rocha", 0, 60),
+        (7, "1011223", "2025", "8", "26", "0100", "TJSP — 2ª Vara Empresarial", "Empresarial", "Ativo", "Farinhas do Sul Ltda", 23_000_000, 120),
+        (7, "1002244", "2025", "5", "02", "0040", "TRT-2 — 40ª Vara do Trabalho de SP", "Trabalhista", "Ativo", "Ex-funcionário (reclamante)", 3_400_000, 45),
+        (8, "5003344", "2024", "4", "04", "7200", "TRF-4 — 2ª Vara Federal de Florianópolis", "Tributário", "Ativo", "União Federal (Fazenda Nacional)", 54_000_000, 400),
+        (9, "0705566", "2025", "8", "07", "0001", "TJDFT — 5ª Vara Cível de Brasília", "Cível", "Ativo", "Condomínio Solar", 9_800_000, 30),
+    ];
+    let mut case_ids = vec![];
+    for (i, (ci, seq, year, j, tr, origin, court, area, status, opp, value, ago)) in
+        cases.iter().enumerate()
+    {
+        let ago = i64::from(*ago);
+        let dv = cnj::check_digits(seq, year, j, tr, origin);
+        let number = format!("{seq}{dv}{year}{j}{tr}{origin}");
+        let closed = matches!(*status, "Encerrado" | "Arquivado").then(|| d(today, -ago / 4));
+        tx.execute(
+            "INSERT INTO cases (client_id, number, court, area, status, opposing_party, value_claim, opened_at,
+                                closed_at, lawyer_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                client_ids[*ci],
+                number,
+                court,
+                area,
+                status,
+                opp,
+                (*value > 0).then_some(*value),
+                d(today, -ago),
+                closed,
+                lawyer_ids[i % lawyer_ids.len()],
+            ],
+        )?;
+        let case_id = tx.last_insert_rowid();
+        case_ids.push(case_id);
+
+        let events: [(&str, &str, i64); 3] = [
+            ("Distribuição", "Petição inicial distribuída.", -ago),
+            ("Despacho", "Cite-se a parte requerida.", -ago + 12),
+            ("Audiência", "Audiência de conciliação designada.", -ago / 2),
+        ];
+        for (kind, desc, off) in events {
+            tx.execute(
+                "INSERT INTO case_events (case_id, date, kind, description) VALUES (?1, ?2, ?3, ?4)",
+                params![case_id, d(today, off), kind, desc],
+            )?;
+            rep.events += 1;
+        }
+    }
+    rep.cases = case_ids.len();
+
+    // ---- tarefas: (título, prazo relativo, prioridade, status, processo idx?, cliente idx?)
+    #[rustfmt::skip]
+    let tasks: [SeedTask; 15] = [
+        ("Protocolar contestação", 0, "Urgente", "Pendente", Some(0), None),
+        ("Ligar para cliente sobre acordo", 0, "Alta", "Em andamento", Some(2), None),
+        ("Revisar cálculo trabalhista", 1, "Alta", "Pendente", Some(9), None),
+        ("Juntar documentos do INSS", -2, "Alta", "Pendente", Some(3), None),
+        ("Preparar audiência de conciliação", 3, "Média", "Pendente", Some(11), None),
+        ("Enviar contrato de honorários", -1, "Média", "Pendente", None, Some(8)),
+        ("Recolher custas de apelação", 5, "Alta", "Pendente", Some(8), None),
+        ("Reunião inicial com cliente", 2, "Média", "Pendente", None, Some(6)),
+        ("Memoriais — processo tributário", 10, "Média", "Pendente", Some(10), None),
+        ("Atualizar planilha de prazos", 7, "Baixa", "Pendente", None, None),
+        ("Responder e-mail do cliente", -5, "Baixa", "Concluída", None, Some(1)),
+        ("Petição de habilitação", -10, "Média", "Concluída", Some(5), None),
+        ("Solicitar certidão de objeto e pé", 14, "Baixa", "Pendente", Some(4), None),
+        ("Agendar perícia", 4, "Alta", "Em andamento", Some(3), None),
+        ("Conferir publicação no DJe", 0, "Média", "Pendente", Some(7), None),
+    ];
+    for (i, (title, due, prio, status, case_idx, client_idx)) in tasks.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO tasks (title, due_date, priority, status, case_id, client_id, assigned_to)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                title,
+                d(today, *due),
+                prio,
+                status,
+                case_idx.map(|c| case_ids[c]),
+                client_idx.map(|c| client_ids[c]),
+                lawyer_ids[i % lawyer_ids.len()],
+            ],
+        )?;
+    }
+    rep.tasks = tasks.len();
+
+    // ---- lançamentos: (conta banco?, direção, valor, categoria, descrição, dia relativo, status, processo idx?, cliente idx?)
+    #[rustfmt::skip]
+    let txs: [SeedTx; 24] = [
+        (true, "in", 500_000, "Honorários", "Honorários iniciais", -60, "Recebido", Some(0), Some(0)),
+        (true, "in", 350_000, "Honorários", "Parcela 1/3", -40, "Recebido", Some(2), Some(1)),
+        (true, "in", 350_000, "Honorários", "Parcela 2/3", -10, "Recebido", Some(2), Some(1)),
+        (true, "in", 350_000, "Honorários", "Parcela 3/3", 20, "Previsto", Some(2), Some(1)),
+        (true, "in", 800_000, "Honorários", "Honorários contratuais", -25, "Recebido", Some(8), Some(7)),
+        (true, "in", 1_200_000, "Honorários", "Êxito parcial", 15, "Previsto", Some(10), Some(8)),
+        (true, "in", 250_000, "Honorários", "Consulta + parecer", -5, "Recebido", None, Some(9)),
+        (false, "in", 45_000, "Reembolso de custas", "Reembolso de custas", -3, "Recebido", Some(4), Some(3)),
+        (true, "in", 600_000, "Honorários", "Honorários — família", 8, "Previsto", Some(7), Some(6)),
+        (true, "in", 300_000, "Honorários", "Honorários iniciais", -15, "Recebido", Some(5), Some(4)),
+        (true, "in", 180_000, "Honorários", "Mensalidade consultiva", -1, "Recebido", None, Some(7)),
+        (true, "in", 180_000, "Honorários", "Mensalidade consultiva", 29, "Previsto", None, Some(7)),
+        (true, "out", 450_000, "Aluguel", "Aluguel do escritório", -20, "Pago", None, None),
+        (true, "out", 450_000, "Aluguel", "Aluguel do escritório", 10, "Previsto", None, None),
+        (true, "out", 650_000, "Salários", "Folha — assistente e estagiário", -15, "Pago", None, None),
+        (true, "out", 650_000, "Salários", "Folha — assistente e estagiário", 15, "Previsto", None, None),
+        (false, "out", 18_750, "Custas processuais", "Guia de custas iniciais", -55, "Pago", Some(0), Some(0)),
+        (false, "out", 32_400, "Custas processuais", "Preparo de apelação", 5, "Previsto", Some(8), Some(7)),
+        (true, "out", 89_900, "Software e assinaturas", "Assinatura de pesquisa jurisprudencial", -8, "Pago", None, None),
+        (true, "out", 215_000, "Impostos", "DAS Simples Nacional", -12, "Pago", None, None),
+        (true, "out", 215_000, "Impostos", "DAS Simples Nacional", 18, "Previsto", None, None),
+        (false, "out", 12_350, "Material de escritório", "Papel, toner e envelopes", -6, "Pago", None, None),
+        (false, "out", 9_800, "Outras despesas", "Deslocamento para audiência", -2, "Pago", Some(2), Some(1)),
+        (true, "in", 150_000, "Outras receitas", "Palestra em associação comercial", -30, "Recebido", None, None),
+    ];
+    for (use_bank, dir, amount, cat, desc, off, status, case_idx, client_idx) in txs {
+        tx.execute(
+            "INSERT INTO transactions (account_id, direction, amount_cents, category, description, date, case_id,
+                                       client_id, status, payment_method)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                if use_bank { bank_id } else { cash_id },
+                dir,
+                amount,
+                cat,
+                desc,
+                d(today, off),
+                case_idx.map(|c| case_ids[c]),
+                client_idx.map(|c| client_ids[c]),
+                status,
+                if use_bank { "PIX" } else { "Dinheiro" },
+            ],
+        )?;
+    }
+    rep.transactions = txs.len();
+
+    tx.commit()?;
+    Ok(rep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Db;
+
+    #[test]
+    fn seeds_valid_data_once() {
+        let db = Db::open_in_memory().unwrap();
+        let mut c = db.conn().unwrap();
+        let rep = seed_demo_at(&mut c, NaiveDate::from_ymd_opt(2026, 6, 15).unwrap()).unwrap();
+        assert_eq!(rep.clients, 10);
+        assert!(rep.cases >= 10 && rep.tasks >= 10 && rep.transactions >= 10);
+
+        let mut stmt = c.prepare("SELECT kind, cpf_cnpj FROM clients").unwrap();
+        let docs: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        drop(stmt);
+        for (kind, doc) in docs {
+            assert!(documents::is_valid_for_kind(&kind, &doc), "{kind} {doc}");
+        }
+        let mut stmt = c.prepare("SELECT number FROM cases").unwrap();
+        let nums: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        drop(stmt);
+        for n in nums {
+            assert!(cnj::is_valid(&n), "{n}");
+        }
+
+        // segunda vez é recusada
+        assert!(seed_demo(&mut c).is_err());
+    }
+}
