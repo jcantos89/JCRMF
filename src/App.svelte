@@ -8,7 +8,8 @@
   import TopBar from "./lib/components/TopBar.svelte";
   import { router } from "./lib/router.svelte";
   import { handleGlobalKeydown } from "./lib/shortcuts";
-  import { applyAccent, ui } from "./lib/ui.svelte";
+  import { applyAccent, takeFlash, ui } from "./lib/ui.svelte";
+  import { toast } from "./lib/toast.svelte";
   import Clientes from "./routes/Clientes.svelte";
   import Configuracoes from "./routes/Configuracoes.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
@@ -23,7 +24,10 @@
     api.settings.get().then((s) => {
       if (s.firm_name) ui.firmName = s.firm_name;
       if (s.accent_color) applyAccent(s.accent_color);
+      ui.logo = s.firm_logo ?? null;
     }).catch(() => {});
+    const flash = takeFlash();
+    if (flash) toast(flash, "success", 6000);
   }
 
   let main = $state<HTMLElement>();

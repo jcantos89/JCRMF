@@ -1,5 +1,6 @@
 //! LawCRM — núcleo Rust (Tauri v2).
 
+pub mod backup;
 pub mod commands;
 pub mod db;
 pub mod domain;
@@ -39,7 +40,16 @@ pub fn run() {
         }
     };
 
+    // Cópia automática diária (antes de qualquer uso). Falha aqui não impede o app de abrir.
+    match backup::auto_backup(&db, &paths, chrono::Local::now().date_naive()) {
+        Ok(Some(name)) => tracing::info!(file = %name, "cópia automática criada"),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = ?e, "falha na cópia automática"),
+    }
+
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(AppState { db, paths })
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
@@ -85,6 +95,14 @@ pub fn run() {
             commands::finance::finance_summary,
             commands::finance::finance_pnl,
             commands::dashboard::dashboard_overview,
+            commands::maintenance::backup_export,
+            commands::maintenance::backup_import,
+            commands::maintenance::backups_list,
+            commands::maintenance::backup_restore_local,
+            commands::maintenance::data_reset,
+            commands::maintenance::open_folder,
+            commands::maintenance::settings_set_logo,
+            commands::maintenance::settings_clear_logo,
             commands::dev::seed_demo,
             commands::dev::has_data,
         ])

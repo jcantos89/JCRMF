@@ -7,6 +7,7 @@ pub mod clients;
 pub mod dashboard;
 pub mod dev;
 pub mod finance;
+pub mod maintenance;
 pub mod search;
 pub mod settings;
 pub mod tasks;

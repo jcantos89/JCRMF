@@ -361,6 +361,34 @@ export interface Overview {
   monthly: MonthPoint[];
 }
 
+// ---------------------------------------------------------------- manutenção
+export interface BackupManifest {
+  app: string;
+  format: number;
+  app_version: string;
+  schema_version: number;
+  created_at: string;
+  counts: { clients: number; cases: number; tasks: number; transactions: number };
+}
+
+export interface BackupInfo {
+  file_name: string;
+  size: number;
+  manifest: BackupManifest;
+}
+
+export interface LocalBackup {
+  name: string;
+  kind: "auto" | "safety";
+  size: number;
+  modified: string;
+}
+
+export interface ResetReport {
+  safety_copy: string | null;
+  seed: SeedReport | null;
+}
+
 export interface SeedReport {
   lawyers: number;
   clients: number;
@@ -422,6 +450,18 @@ export const api = {
     remove: (id: number) => call<void>("transactions_delete", { id }),
     summary: (filter: PnlFilter) => call<Summary>("finance_summary", { filter }),
     pnl: (by: "client" | "case", filter: PnlFilter) => call<PnlRow[]>("finance_pnl", { by, filter }),
+  },
+  maintenance: {
+    /** Abre o diálogo "Salvar"; null = cancelado. */
+    exportBackup: () => call<BackupInfo | null>("backup_export"),
+    /** Abre o diálogo "Abrir" e restaura; null = cancelado. */
+    importBackup: () => call<BackupManifest | null>("backup_import"),
+    localBackups: () => call<LocalBackup[]>("backups_list"),
+    restoreLocal: (name: string) => call<BackupManifest>("backup_restore_local", { name }),
+    reset: (demo: boolean) => call<ResetReport>("data_reset", { demo }),
+    openFolder: (which: "data" | "backups") => call<void>("open_folder", { which }),
+    setLogo: (dataUrl: string) => call<void>("settings_set_logo", { dataUrl }),
+    clearLogo: () => call<void>("settings_clear_logo"),
   },
   lawyers: {
     list: () => call<Lawyer[]>("lawyers_list"),

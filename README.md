@@ -7,7 +7,7 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 6 (Dashboard)** concluída — agenda, vencimentos, saldo, últimos andamentos e gráfico de receitas × despesas.
+> Status: **Fase 7 (Configurações)** concluída — logo do escritório, backup e restauração em .zip, cópias de segurança automáticas, abrir pasta de dados, recomeçar/apagar dados.
 > Veja [Roadmap](#roadmap).
 
 ---
@@ -53,6 +53,22 @@ Requer o **WebView2 Runtime** (já incluso no Windows 10 atualizado e no Windows
 | Windows | `%APPDATA%\seuescritorio\LawCRM\data\`        |
 
 Conteúdo: `lawcrm.sqlite3` (banco), `logs/` (rotação diária, 14 arquivos, sem dados pessoais), `backups/`.
+
+### Backup e restauração
+
+Em **Configurações → Backup**:
+
+- **Fazer backup…** salva um arquivo `lawcrm-backup-AAAA-MM-DD.zip` onde você escolher (pendrive, HD externo…).
+  O .zip contém `manifest.json` (versão do app e do esquema, data, contagens) e `lawcrm.sqlite3`, uma cópia
+  consistente do banco feita com `VACUUM INTO` (pode ser aberta em qualquer leitor de SQLite).
+- **Restaurar de um arquivo…** valida o .zip (integridade do SQLite, tabelas esperadas, versão do esquema não
+  mais nova que a do app) antes de substituir os dados. Backups de versões antigas são migrados na hora.
+- **Cópias de segurança locais** em `backups/`: uma automática por dia ao abrir o app (guarda 7) e uma antes de
+  cada restauração ou limpeza (guarda 10). Qualquer uma pode ser restaurada pela mesma tela.
+- **Zona de perigo:** *Recomeçar com dados de exemplo* e *Apagar todos os dados* — ambas pedem confirmação,
+  salvam uma cópia de segurança antes e mantêm as configurações do escritório (nome, OAB, cor, logo).
+
+As cópias locais protegem contra erros, não contra perda ou defeito do computador: guarde backups fora dele.
 
 ---
 
@@ -143,7 +159,12 @@ src-tauri/
   src/commands/          Comandos Tauri por domínio (finos)
   src/db/                Repositórios — todo SQL vive aqui
   src/domain/            Regras puras: dinheiro, CPF/CNPJ, CNJ, saldos
+  src/backup.rs          Backup .zip, restauração, cópias de segurança e rotação
 ```
+
+Diálogos de arquivo e "abrir pasta" são feitos pelo backend (plugins `dialog` e `opener`); o frontend não tem
+permissão de acesso ao sistema de arquivos. O logo é reduzido para 256 px e regravado como PNG no próprio app
+(remove metadados); o backend aceita só PNG/JPEG/WebP até 512 KB, conferindo a assinatura do arquivo.
 
 Convenções: dinheiro sempre em centavos (`i64`); datas como texto ISO na fronteira e exibidas em `DD/MM/AAAA`;
 erros chegam ao frontend como `{ code, message }` com mensagem em pt-BR.
@@ -163,5 +184,5 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 4. ✅ Tarefas (lista por prazo e quadro, hoje/atrasadas, criação rápida vinculada à tela)
 5. ✅ Financeiro (contas e saldos, lançamentos previstos/realizados, categorias, resumo do período, resultado por cliente/processo)
 6. ✅ Dashboard (tarefas de hoje/atrasadas, vencimentos com baixa, saldo em contas, andamentos recentes, receitas × despesas em 12 meses)
-7. Configurações (logo, backup .zip, abrir pasta de dados, dados demo)
+7. ✅ Configurações (logo, backup/restauração .zip com validação, cópias automáticas, abrir pasta de dados, recomeçar/apagar)
 8. Empacotamento e release (AppImage + NSIS, CI)

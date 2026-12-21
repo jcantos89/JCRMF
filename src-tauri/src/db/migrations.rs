@@ -9,6 +9,9 @@ use crate::error::AppResult;
 
 const MIGRATIONS_SLICE: &[M<'static>] = &[M::up(include_str!("../../migrations/0001_init.sql"))];
 
+/// Versão de esquema mais recente que este binário conhece.
+pub const LATEST: i64 = MIGRATIONS_SLICE.len() as i64;
+
 pub const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATIONS_SLICE);
 
 pub fn apply(conn: &mut Connection) -> AppResult<()> {

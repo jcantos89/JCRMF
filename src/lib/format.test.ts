@@ -68,3 +68,15 @@ describe("entradas", () => {
     expect(relativeDays("2026-12-24", "2026-12-21")).toBe("em 3 dias");
   });
 });
+
+describe("data/hora e tamanhos", () => {
+  it("formata", async () => {
+    const { formatDateTime, formatBytes } = await import("./format");
+    expect(formatDateTime("2026-12-21T14:03:09")).toBe("21/12/2026 às 14:03");
+    expect(formatDateTime("2026-12-21")).toBe("21/12/2026");
+    expect(formatDateTime(null)).toBe("");
+    expect(formatBytes(850)).toBe("850 bytes");
+    expect(formatBytes(12_300)).toBe("12 KB");
+    expect(formatBytes(3_565_158)).toBe("3,4 MB");
+  });
+});

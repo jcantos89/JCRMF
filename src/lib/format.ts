@@ -97,3 +97,19 @@ export function relativeDays(iso: string, today: string = todayISO()): string {
   const y = Math.floor(n / 365);
   return `há ${y} ${y === 1 ? "ano" : "anos"}`;
 }
+
+/** "2026-12-21T14:03:09" → "21/12/2026 às 14:03". */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = formatDate(iso);
+  const t = /T(\d{2}):(\d{2})/.exec(iso);
+  return t ? `${d} às ${t[1]}:${t[2]}` : d;
+}
+
+/** Tamanho de arquivo em pt-BR: "850 bytes", "12 KB", "3,4 MB". */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} bytes`;
+  const kb = n / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  return `${(kb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
+}

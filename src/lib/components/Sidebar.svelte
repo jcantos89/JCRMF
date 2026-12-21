@@ -6,7 +6,11 @@
 
 <nav class="sidebar" aria-label="Navegação principal">
   <div class="brand" title={ui.firmName}>
-    <span class="logo" aria-hidden="true"><Icon name="scale" size={18} /></span>
+    {#if ui.logo}
+      <img class="custom" src={ui.logo} alt="" />
+    {:else}
+      <span class="logo" aria-hidden="true"><Icon name="scale" size={18} /></span>
+    {/if}
     <span class="name">{ui.firmName}</span>
   </div>
   <ul>
@@ -34,6 +38,7 @@
     gap: 0.75rem;
   }
   .brand { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.5rem 0.6rem; font-weight: 650; }
+  .custom { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; flex: none; }
   .brand .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .logo {
     display: grid; place-items: center; flex: none;

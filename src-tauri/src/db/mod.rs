@@ -6,6 +6,7 @@ pub mod clients;
 pub mod dashboard;
 pub mod finance;
 pub mod lawyers;
+pub mod maintenance;
 pub mod migrations;
 pub mod search;
 pub mod seed;

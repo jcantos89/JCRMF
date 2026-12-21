@@ -11,6 +11,8 @@ class Ui {
   /** Incrementado após gravações feitas fora da tela atual (ex.: tarefa rápida). Telas recarregam ao mudar. */
   dataVersion = $state(0);
   firmName = $state("Meu Escritório");
+  /** Logo do escritório (data URL) ou null. */
+  logo = $state<string | null>(null);
 
   dataChanged() {
     this.dataVersion++;
@@ -27,4 +29,20 @@ export const ui = new Ui();
 export function applyAccent(hex: string) {
   if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
   document.documentElement.style.setProperty("--accent", hex);
+}
+
+const FLASH_KEY = "lawcrm.flash";
+
+/** Recarrega a interface inteira (após restaurar/limpar dados) e mostra `message` ao voltar. */
+export function reloadWithMessage(message: string) {
+  sessionStorage.setItem(FLASH_KEY, message);
+  location.hash = "/dashboard";
+  location.reload();
+}
+
+/** Mensagem deixada por `reloadWithMessage`, consumida uma única vez. */
+export function takeFlash(): string | null {
+  const m = sessionStorage.getItem(FLASH_KEY);
+  if (m) sessionStorage.removeItem(FLASH_KEY);
+  return m;
 }
