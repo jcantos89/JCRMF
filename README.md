@@ -7,9 +7,9 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 9 (Cadastros e qualificação)** concluída, rumo à versão 0.1.1 — qualificação completa de clientes e
-> advogados copiada para a área de transferência, processos extrajudiciais e novas áreas, advogados responsáveis
-> em Configurações, exportar/importar todos os dados para outro computador.
+> Status: **Fase 10 (Lembretes)** concluída, rumo à versão 0.1.1 — lembretes de tarefas com notificação do sistema
+> e modo bandeja; antes, na Fase 9, qualificação de clientes e advogados, processos extrajudiciais e
+> exportar/importar todos os dados.
 > Veja [Roadmap](#roadmap).
 
 ---
@@ -39,15 +39,17 @@ Funciona também em Manjaro, EndeavourOS e CachyOS. Não precisa instalar `webki
 O AppImage é gerado pelo `tauri build --bundles appimage` (sem empacotamento manual) e **traz o WebKitGTK 4.1,
 o GTK 3 e suas dependências como bibliotecas dinâmicas** (`.so` dentro da imagem — nada é linkado estaticamente).
 Do sistema ele usa só o que todo desktop Linux já tem e que não pode ser embutido com segurança:
-glibc, X11/Wayland, Mesa (libGL/EGL/GBM, libdrm), fontconfig/freetype/harfbuzz/fribidi e o FUSE 2.
+glibc, X11/Wayland, Mesa (libGL/EGL/GBM, libdrm), fontconfig/freetype/harfbuzz/fribidi, o banco MIME
+(`shared-mime-info`) e o FUSE 2. A `libayatana-appindicator` (ícone da bandeja) vai dentro do AppImage.
 
 Áudio/vídeo do WebKit (GStreamer) não é embutido — o app não usa mídia. A mensagem
 *"GStreamer element appsink not found"* no terminal é inofensiva.
 
 **Verificado** num Arch Linux limpo (container `archlinux:latest` só com as bibliotecas acima, **sem**
 `gtk3`/`webkit2gtk`, **sem rede**, usuário comum, AppImage montado via FUSE): o app abre, cria o banco em
-`~/.local/share/lawcrm/` e, ao fechar a janela, encerra com código 0, sem processos restantes e com o WAL
-do SQLite zerado. O mesmo teste roda no CI a cada push (`scripts/smoke-appimage-arch.sh`).
+`~/.local/share/lawcrm/`, cria o ícone da bandeja, continua rodando ao fechar a janela e, ao receber SIGTERM
+(desligamento do sistema), encerra com código 0, sem processos restantes e com o WAL do SQLite zerado.
+O mesmo teste roda no CI a cada push (`scripts/smoke-appimage-arch.sh`).
 
 ## Rodar no Windows
 
@@ -122,6 +124,21 @@ O arquivo é o mesmo formato do backup e contém dados pessoais: transporte-o co
   Advogados vindos da versão 0.1.0 aparecem como "cadastro incompleto" até serem editados. Um advogado com
   processos pode ser desativado (sai das listas de escolha), mas não excluído.
 
+## Lembretes e bandeja
+
+- Na tarefa, informe **data e hora** do prazo e escolha o **Lembrete**: 5, 10, 15, 20, 25 ou 30 minutos, 1 hora,
+  5 horas, 1 dia ou 1 semana antes. Na hora certa aparece uma **notificação do sistema** (e um aviso dentro do app);
+  clicar nela abre a tarefa. Cada lembrete aparece uma vez; mudar a data, a hora ou a antecedência o rearma.
+  Tarefas concluídas não avisam. Lembretes perdidos com o app fechado aparecem ao abrir, se o prazo não passou há
+  mais de 24 horas.
+- Os lembretes só chegam com o LawCRM rodando. Por isso, **fechar a janela mantém o app na bandeja** do sistema
+  (dá para desligar em Configurações → Lembretes e bandeja). Para encerrar: **Sair** no menu do ícone da bandeja,
+  `Ctrl+Q`, ou `lawcrm --quit` num terminal/script. Abrir o LawCRM de novo só traz a janela de volta (uma única
+  instância) — isso vale também onde o ícone da bandeja não aparece, como o GNOME sem a extensão AppIndicator.
+- **Testar notificação** em Configurações confere se o sistema exibe os avisos.
+- Linux: sem `libayatana-appindicator`/`shared-mime-info` no sistema (o AppImage já traz a primeira), o app roda
+  sem bandeja e fechar a janela encerra. Desligamento do sistema (SIGTERM) encerra o app de forma limpa.
+
 ## Processos judiciais e extrajudiciais
 
 Cada processo é **judicial** (número CNJ validado, opcional antes da distribuição) ou **extrajudicial**
@@ -139,7 +156,7 @@ Pré-requisitos comuns: **Rust stable** (via rustup) e **Node.js 22+**. A CLI do
 ### Arch Linux
 
 ```bash
-sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg
+sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg libayatana-appindicator
 ```
 ```bash
 make dev           # modo desenvolvimento (hot reload)
@@ -156,7 +173,7 @@ O AppImage sai em `src-tauri/target/release/bundle/appimage/`.
 ### Ubuntu/Debian (equivalente, usado no CI)
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev patchelf build-essential
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev patchelf libayatana-appindicator3-dev build-essential
 ```
 
 ### Windows
@@ -222,6 +239,7 @@ git commit -am "Versão 0.2.0" && git tag v0.2.0 && git push && git push origin 
 | `←` `→` (gráfico focado) | Dashboard: percorre os meses do gráfico |
 | `←` `→` (cartão no quadro) | Muda o status da tarefa          |
 | `Esc`             | Fecha painel/paleta/diálogo            |
+| `Ctrl+Q`          | Sair do LawCRM (mesmo com a bandeja ativa) |
 
 ## Arquitetura
 
@@ -267,6 +285,6 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 7. ✅ Configurações (logo, backup/restauração .zip com validação, cópias automáticas, abrir pasta de dados, recomeçar/apagar)
 8. ✅ Empacotamento e release (AppImage + NSIS, testes de fumaça em Arch limpo e Windows, CI, release por tag) — **v0.1.0**
 9. ✅ Cadastros e qualificação (qualificação de clientes e advogados, advogados em Configurações, processos extrajudiciais e novas áreas, exportar/importar todos os dados)
-10. ⏳ Lembretes de tarefas com notificação do sistema e modo bandeja
+10. ✅ Lembretes de tarefas (hora do prazo, antecedência de 5 min a 1 semana, notificação do sistema que abre a tarefa) e modo bandeja (instância única, Sair/Ctrl+Q/--quit, encerramento limpo no SIGTERM)
 11. ⏳ Financeiro: contratos à vista/parcelados, NFS-e, aviso de cobrança, exportação XML e CSV do Carnê-Leão
 12. ⏳ Versão 0.1.1

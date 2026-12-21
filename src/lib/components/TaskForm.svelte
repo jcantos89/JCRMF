@@ -4,7 +4,8 @@
   import { confirmDestructive } from "../confirm.svelte";
   import { formatCaseNumber } from "../documents";
   import { todayISO } from "../format";
-  import { PRIORITIES, TASK_STATUSES } from "../tasks";
+  import { formatDateTime } from "../format";
+  import { maskTime, normalizeTime, PRIORITIES, REMINDERS, TASK_STATUSES } from "../tasks";
   import { toast } from "../toast.svelte";
   import { ui } from "../ui.svelte";
   import CasePicker from "./CasePicker.svelte";
@@ -30,6 +31,8 @@
   let description = $state("");
   let due = $state("");
   let dueErr = $state("");
+  let time = $state("");
+  let reminder = $state<number | null>(null);
   let priority = $state("Média");
   let status = $state("Pendente");
   let caseId = $state<number | null>(null);
@@ -48,6 +51,8 @@
     title = t?.title ?? "";
     description = t?.description ?? "";
     due = t ? (t.due_date ?? "") : todayISO();
+    time = t?.due_time ?? "";
+    reminder = t?.reminder_minutes ?? null;
     priority = t?.priority ?? "Média";
     status = t?.status ?? "Pendente";
     caseId = t?.case_id ?? p?.case_id ?? null;
@@ -66,16 +71,41 @@
   }
 
   const titleErr = $derived(title.trim() ? "" : "Informe o título.");
+  const timeErr = $derived.by(() => {
+    if (normalizeTime(time) === null) return "Hora inválida (HH:MM).";
+    if (time.trim() && !due) return "Informe a data do prazo.";
+    return "";
+  });
+  const reminderErr = $derived(reminder !== null && !due ? "O lembrete precisa de um prazo." : "");
+  // Já avisado e nada mudou no prazo: mostra quando foi.
+  const reminderSent = $derived(
+    task?.reminder_sent_at &&
+      task.due_date === (due || null) &&
+      task.due_time === (normalizeTime(time) || null) &&
+      task.reminder_minutes === reminder
+      ? task.reminder_sent_at
+      : null,
+  );
+
+  function pickReminder(v: string) {
+    reminder = v === "" ? null : Number(v);
+    // Lembrete precisa de hora: sugere 09:00 se ainda não houver.
+    if (reminder !== null && !time.trim()) time = "09:00";
+  }
 
   async function submit(e?: Event) {
     e?.preventDefault();
     submitted = true;
     if (titleErr) return document.getElementById("tf-title")?.focus();
     if (dueErr) return document.getElementById("tf-due")?.focus();
+    if (timeErr) return document.getElementById("tf-time")?.focus();
+    if (reminderErr) return document.getElementById("tf-reminder")?.focus();
     const input: TaskInput = {
       title,
       description: description.trim() || null,
       due_date: due || null,
+      due_time: normalizeTime(time) || null,
+      reminder_minutes: reminder,
       priority,
       status,
       case_id: caseId,
@@ -129,8 +159,30 @@
         <button type="button" onclick={() => shiftDays(0)}>Hoje</button>
         <button type="button" onclick={() => shiftDays(1)}>Amanhã</button>
         <button type="button" onclick={() => shiftDays(7)}>+7 dias</button>
-        <button type="button" onclick={() => (due = "")}>Sem prazo</button>
+        <button type="button" onclick={() => { due = ""; time = ""; reminder = null; }}>Sem prazo</button>
       </div>
+    </div>
+
+    <div class="row time">
+      <label>
+        Hora
+        <input id="tf-time" bind:value={time} oninput={() => (time = maskTime(time))}
+          onblur={() => { const n = normalizeTime(time); if (n) time = n; }}
+          inputmode="numeric" placeholder="HH:MM" maxlength="5" autocomplete="off"
+          aria-invalid={!!timeErr && (submitted || time.length >= 4)} disabled={!due} />
+        {#if timeErr && (submitted || time.length >= 4)}<span class="err">{timeErr}</span>{/if}
+      </label>
+      <label>
+        Lembrete
+        <select id="tf-reminder" value={reminder === null ? "" : String(reminder)}
+          onchange={(e) => pickReminder(e.currentTarget.value)} disabled={!due} aria-invalid={!!reminderErr}>
+          <option value="">Sem lembrete</option>
+          {#each REMINDERS as [m, label] (m)}<option value={String(m)}>{label}</option>{/each}
+        </select>
+        {#if reminderErr}<span class="err">{reminderErr}</span>
+        {:else if reminderSent}<span class="hint">Lembrete mostrado em {formatDateTime(reminderSent)}. Mude a data ou a hora para avisar de novo.</span>
+        {:else if reminder !== null}<span class="hint">Notificação do sistema, com o LawCRM aberto ou na bandeja.</span>{/if}
+      </label>
     </div>
 
     <fieldset>
@@ -200,6 +252,7 @@
   form { display: grid; gap: 1rem; }
   .req { color: var(--danger); }
   .row { display: grid; grid-template-columns: 9.5rem 1fr; gap: 0.75rem; align-items: end; }
+  .row.time { grid-template-columns: 9.5rem 1fr; align-items: start; }
   .quick { display: flex; gap: 0.3rem; flex-wrap: wrap; padding-bottom: 2px; }
   .quick button { padding: 0.3rem 0.55rem; font-size: 0.85rem; }
   fieldset { border: none; padding: 0; margin: 0; }

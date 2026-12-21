@@ -15,7 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
@@ -31,6 +31,18 @@ tauri-plugin-opener = "2"
 base64 = "0.23"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tauri-plugin-clipboard-manager = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# só para conferir se a biblioteca de bandeja existe antes de criá-la (ver src/tray.rs)
+libloading = "0.9"
+# confere se o GTK consegue decodificar PNG (ícone da bandeja) antes de criá-la (ver src/tray.rs)
+gdk-pixbuf = "0.22"
+
+[target.'cfg(unix)'.dependencies]
+# SIGTERM/SIGINT/SIGHUP → encerramento limpo (o app pode estar só na bandeja)
+signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
 
 [profile.release]
 codegen-units = 1

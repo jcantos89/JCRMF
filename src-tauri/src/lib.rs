@@ -7,8 +7,10 @@ pub mod domain;
 pub mod error;
 pub mod logging;
 pub mod paths;
+pub mod reminders;
+pub mod tray;
 
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 use crate::db::Db;
 use crate::paths::AppPaths;
@@ -17,6 +19,51 @@ use crate::paths::AppPaths;
 pub struct AppState {
     pub db: Db,
     pub paths: AppPaths,
+}
+
+/// Abre o banco: cópia antes de atualizar o esquema, migrações e cópia automática do dia.
+/// Só roda na instância principal (depois do plugin single-instance).
+fn open_database(paths: &AppPaths) -> Result<Db, error::AppError> {
+    // Atualização do app: copia o banco antigo antes de migrar o esquema.
+    match backup::before_upgrade(paths) {
+        Ok(Some(name)) => tracing::info!(file = %name, "cópia antes de atualizar o banco"),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = ?e, "falha na cópia antes de atualizar o banco"),
+    }
+
+    let db = Db::open(&paths.db_file).inspect_err(|e| {
+        tracing::error!(error = ?e, "falha ao abrir banco de dados");
+    })?;
+
+    // Cópia automática diária (antes de qualquer uso). Falha aqui não impede o app de abrir.
+    match backup::auto_backup(&db, paths, chrono::Local::now().date_naive()) {
+        Ok(Some(name)) => tracing::info!(file = %name, "cópia automática criada"),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = ?e, "falha na cópia automática"),
+    }
+    Ok(db)
+}
+
+/// Desligamento do sistema, `kill` ou Ctrl+C no terminal: encerra pelo mesmo caminho do "Sair"
+/// (checkpoint do banco, flush do log), em vez de morrer no meio.
+#[cfg(unix)]
+fn exit_on_signals(app: tauri::AppHandle) {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    let mut signals = match signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP]) {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!(error = %e, "não foi possível tratar sinais");
+            return;
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("sinais".into())
+        .spawn(move || {
+            if let Some(sig) = signals.forever().next() {
+                tracing::info!(signal = sig, "sinal recebido, encerrando");
+                app.exit(0);
+            }
+        });
 }
 
 pub fn run() {
@@ -31,36 +78,64 @@ pub fn run() {
     let log_guard = logging::init(&paths.logs_dir);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "iniciando LawCRM");
 
-    // Atualização do app: copia o banco antigo antes de migrar o esquema.
-    match backup::before_upgrade(&paths) {
-        Ok(Some(name)) => tracing::info!(file = %name, "cópia antes de atualizar o banco"),
-        Ok(None) => {}
-        Err(e) => tracing::warn!(error = ?e, "falha na cópia antes de atualizar o banco"),
-    }
-
-    let db = match Db::open(&paths.db_file) {
-        Ok(db) => db,
-        Err(e) => {
-            tracing::error!(error = ?e, "falha ao abrir banco de dados");
-            eprintln!("LawCRM: {e}");
-            std::process::exit(1);
-        }
-    };
-
-    // Cópia automática diária (antes de qualquer uso). Falha aqui não impede o app de abrir.
-    match backup::auto_backup(&db, &paths, chrono::Local::now().date_naive()) {
-        Ok(Some(name)) => tracing::info!(file = %name, "cópia automática criada"),
-        Ok(None) => {}
-        Err(e) => tracing::warn!(error = ?e, "falha na cópia automática"),
-    }
-
     let app = tauri::Builder::default()
+        // Precisa ser o primeiro plugin: abrir o app de novo só traz a janela existente.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|a| a == "--quit") {
+                // `lawcrm --quit`: encerra a instância aberta (scripts, instaladores, testes).
+                tracing::info!("sair a pedido de outra instância (--quit)");
+                app.exit(0);
+            } else {
+                tray::show_main(app);
+            }
+        }))
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .manage(AppState { db, paths })
+        .manage(tray::TrayStatus::default())
+        // Os plugins (inclusive single-instance) já rodaram aqui: uma segunda instância sai
+        // antes de tocar no banco.
+        .setup(move |app| {
+            if std::env::args().any(|a| a == "--quit") {
+                // Nenhuma instância aberta para encerrar: não há o que fazer.
+                tracing::info!("--quit sem instância aberta");
+                std::process::exit(0);
+            }
+            let db = open_database(&paths)?;
+            app.manage(AppState { db, paths });
+            let handle = app.handle().clone();
+            tray::setup(&handle);
+            // Clique na notificação de um lembrete: traz a janela e abre a tarefa.
+            {
+                use tauri::Emitter;
+                use tauri_plugin_notification::NotificationExt;
+                let h = handle.clone();
+                let _ = handle.notification().on_action(move |a| {
+                    if a.action_id() == "tap" {
+                        tray::show_main(&h);
+                        if let Some(n) = a.notification().filter(|n| n.id() > 0) {
+                            let _ = h.emit("open-task", n.id());
+                        }
+                    }
+                });
+            }
+            #[cfg(unix)]
+            exit_on_signals(handle.clone());
+            reminders::start(handle);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if tray::hide_on_close(window) {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            commands::app::app_quit,
+            commands::app::notifications_test,
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::search::global_search,
@@ -87,6 +162,7 @@ pub fn run() {
             commands::lawyers::lawyers_delete,
             commands::lawyers::lawyers_qualification_copy,
             commands::tasks::tasks_list,
+            commands::tasks::tasks_get,
             commands::tasks::tasks_create,
             commands::tasks::tasks_update,
             commands::tasks::tasks_set_status,
@@ -125,18 +201,23 @@ pub fn run() {
     let app = match app {
         Ok(a) => a,
         Err(e) => {
-            tracing::error!(error = %e, "falha ao criar a janela");
+            // Inclui falha ao abrir o banco (no setup) ou ao criar a janela.
+            tracing::error!(error = %e, "falha ao iniciar");
+            eprintln!("LawCRM: {e}");
             std::process::exit(1);
         }
     };
 
     // Encerramento limpo: checkpoint do WAL e flush do log.
-    // Ao fechar a única janela o Tauri sai do loop; nenhum processo fica órfão.
+    // Sem bandeja, fechar a única janela sai do loop; com bandeja, só "Sair" / Ctrl+Q encerram.
+    // As threads em segundo plano (lembretes) terminam junto com o processo.
     let mut log_guard = log_guard;
     app.run(move |handle, event| {
         if let RunEvent::Exit = event {
             tracing::info!("encerrando LawCRM");
-            handle.state::<AppState>().db.checkpoint();
+            if let Some(state) = handle.try_state::<AppState>() {
+                state.db.checkpoint();
+            }
             drop(log_guard.take());
         }
     });

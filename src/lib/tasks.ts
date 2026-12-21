@@ -60,3 +60,43 @@ export function dueLabel(due: string | null, status: string, today: string): str
 
 export const nextStatus = (s: string): TaskStatus =>
   s === "Pendente" ? "Em andamento" : s === "Em andamento" ? "Concluída" : "Pendente";
+
+/** Antecedências do lembrete (minutos) — as mesmas que o núcleo aceita. */
+export const REMINDERS: [number, string][] = [
+  [5, "5 minutos antes"],
+  [10, "10 minutos antes"],
+  [15, "15 minutos antes"],
+  [20, "20 minutos antes"],
+  [25, "25 minutos antes"],
+  [30, "30 minutos antes"],
+  [60, "1 hora antes"],
+  [300, "5 horas antes"],
+  [1440, "1 dia antes"],
+  [10080, "1 semana antes"],
+];
+
+/** Rótulo curto: "15 min", "1 h", "5 h", "1 dia", "1 semana". */
+export function reminderShort(m: number): string {
+  if (m < 60) return `${m} min`;
+  if (m < 1440) return `${m / 60} h`;
+  if (m < 10080) return m === 1440 ? "1 dia" : `${m / 1440} dias`;
+  return "1 semana";
+}
+
+/** Máscara de hora enquanto digita: "930" → "93:0", "0930" → "09:30". */
+export function maskTime(v: string): string {
+  const d = v.replace(/\D/g, "").slice(0, 4);
+  return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
+}
+
+/** "9:30", "0930", "09:30" → "09:30"; inválida → null. Vazia → "". */
+export function normalizeTime(v: string): string | null {
+  const s = v.trim();
+  if (!s) return "";
+  const m = /^(\d{1,2}):?(\d{2})$/.exec(s);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return `${String(h).padStart(2, "0")}:${m[2]}`;
+}

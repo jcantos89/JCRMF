@@ -1,8 +1,9 @@
 # Teste de fumaça do instalador NSIS no Windows.
 #
 # Instala em modo silencioso (por usuário), abre o app, espera o WebView2 subir, fecha a janela
-# como o usuário faria (WM_CLOSE) e confere: código de saída 0, "encerrando" no log, WAL vazio e
-# nenhum processo do app ou do WebView2 restante. Por fim, desinstala.
+# como o usuário faria (WM_CLOSE) e confere que ele continua na bandeja; abre de novo (a segunda
+# instância só traz a janela de volta); encerra com `--quit` e confere: código de saída 0,
+# "encerrando" no log, WAL vazio e nenhum processo do app ou do WebView2 restante. Por fim, desinstala.
 #
 # Uso: pwsh scripts/smoke-windows.ps1 -Installer <LawCRM_x.y.z_x64-setup.exe> [-Out smoke-out]
 param(
@@ -51,12 +52,28 @@ if ($app.HasExited) { Fail "o app caiu após abrir" }
 Get-CimInstance Win32_Process | Where-Object { $_.Name -eq $exe.Name -or $_.CommandLine -like "*br.com.seuescritorio.lawcrm*" } |
   Select-Object ProcessId, ParentProcessId, Name | Format-Table | Out-String | Set-Content (Join-Path $Out "processos.txt")
 
-Step "Fechando a janela (WM_CLOSE)"
-if (-not $app.CloseMainWindow()) {
-  Write-Host "CloseMainWindow falhou; usando taskkill sem /F (também envia WM_CLOSE)"
-  taskkill /PID $app.Id | Out-Null
+Step "Fechando a janela (WM_CLOSE): deve continuar na bandeja"
+if (-not $app.CloseMainWindow()) { Fail "CloseMainWindow falhou" }
+Start-Sleep -Seconds 3
+if ($app.HasExited) { Fail "fechar a janela deveria manter o app rodando na bandeja" }
+if (-not (WebViewProcs)) { Fail "WebView2 encerrou com o app na bandeja" }
+
+Step "Abrindo de novo: a segunda instância só traz a janela de volta"
+$second = Start-Process -FilePath $exe.FullName -PassThru
+if (-not $second.WaitForExit(30000)) { Fail "a segunda instância não saiu" }
+$shown = $false
+for ($i = 0; $i -lt 15; $i++) {
+  Start-Sleep -Seconds 1
+  $app.Refresh()
+  if ($app.MainWindowHandle -ne 0) { $shown = $true; break }
 }
-if (-not $app.WaitForExit(30000)) { Fail "o app não encerrou em 30 s" }
+if (-not $shown) { Fail "a janela não voltou ao abrir o app de novo" }
+if ($app.HasExited) { Fail "o app principal encerrou" }
+
+Step "Encerrando com --quit"
+$quit = Start-Process -FilePath $exe.FullName -ArgumentList "--quit" -PassThru
+if (-not $quit.WaitForExit(30000)) { Fail "lawcrm --quit não saiu" }
+if (-not $app.WaitForExit(30000)) { Fail "o app não encerrou em 30 s após --quit" }
 if ($app.ExitCode -ne 0) { Fail "código de saída $($app.ExitCode)" }
 
 $left = $null
@@ -80,4 +97,4 @@ for ($i = 0; $i -lt 30 -and (Test-Path $exe.FullName); $i++) { Start-Sleep -Seco
 if (Test-Path $exe.FullName) { Fail "executável continua instalado após desinstalar" }
 if (-not (Test-Path (Join-Path $DataDir "lawcrm.sqlite3"))) { Fail "desinstalar não deve apagar os dados do usuário" }
 
-Write-Host "`n==> OK: instalou, abriu, encerrou limpo (código 0, sem processos restantes) e desinstalou mantendo os dados." -ForegroundColor Green
+Write-Host "`n==> OK: instalou, abriu, ficou na bandeja ao fechar, voltou ao abrir de novo, encerrou limpo com --quit (código 0, sem processos restantes) e desinstalou mantendo os dados." -ForegroundColor Green

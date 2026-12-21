@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketOf, dueLabel, groupTasks, nextStatus } from "./tasks";
+import { bucketOf, dueLabel, groupTasks, maskTime, nextStatus, normalizeTime, reminderShort } from "./tasks";
 
 const today = "2026-12-21"; // segunda-feira
 
@@ -39,5 +39,25 @@ describe("tarefas", () => {
     expect(nextStatus("Pendente")).toBe("Em andamento");
     expect(nextStatus("Em andamento")).toBe("Concluída");
     expect(nextStatus("Concluída")).toBe("Pendente");
+  });
+});
+
+describe("lembretes e hora", () => {
+  it("rótulos curtos", () => {
+    expect([5, 60, 300, 1440, 10080].map(reminderShort)).toEqual(["5 min", "1 h", "5 h", "1 dia", "1 semana"]);
+  });
+  it("normaliza a hora", () => {
+    expect(normalizeTime("9:30")).toBe("09:30");
+    expect(normalizeTime("0930")).toBe("09:30");
+    expect(normalizeTime(" 14:05 ")).toBe("14:05");
+    expect(normalizeTime("")).toBe("");
+    expect(normalizeTime("24:00")).toBeNull();
+    expect(normalizeTime("12:60")).toBeNull();
+    expect(normalizeTime("abc")).toBeNull();
+  });
+  it("máscara", () => {
+    expect(maskTime("0930")).toBe("09:30");
+    expect(maskTime("14")).toBe("14");
+    expect(maskTime("14:3x5")).toBe("14:35");
   });
 });

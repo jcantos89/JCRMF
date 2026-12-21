@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { api, inTauri } from "./lib/api";
+  import { listen } from "@tauri-apps/api/event";
+  import { api, errorMessage, inTauri, type ReminderMessage, type Task } from "./lib/api";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
@@ -28,7 +29,25 @@
     }).catch(() => {});
     const flash = takeFlash();
     if (flash) toast(flash, "success", 6000);
+
+    // Lembretes: o núcleo mostra a notificação do sistema; aqui, um aviso dentro do app também.
+    listen<ReminderMessage>("reminder", (e) => {
+      toast(`${e.payload.title} — ${e.payload.body.replace("\n", " · ")}`, "info", 12000);
+      ui.dataChanged();
+    });
+    // Clique na notificação: abre a tarefa.
+    listen<number>("open-task", async (e) => {
+      try {
+        openTask = await api.tasks.get(e.payload);
+        openTaskOpen = true;
+      } catch (err) {
+        toast(errorMessage(err), "error");
+      }
+    });
   }
+
+  let openTask = $state<Task | null>(null);
+  let openTaskOpen = $state(false);
 
   let main = $state<HTMLElement>();
   // Ao trocar de seção, rola para o topo e move o foco para o conteúdo (leitores de tela).
@@ -52,6 +71,7 @@
 
 <CommandPalette />
 <TaskForm bind:open={ui.quickTaskOpen} preset={ui.taskContext} />
+<TaskForm bind:open={openTaskOpen} task={openTask} />
 <ConfirmDialog />
 <Toasts />
 

@@ -38,6 +38,13 @@
       icon: "plus",
       run: () => (ui.quickTaskOpen = true),
     },
+    {
+      id: "quit",
+      label: "Sair do LawCRM",
+      hint: "Ctrl+Q",
+      icon: "x",
+      run: () => api.quit().catch(() => {}),
+    },
     ...newActions.map((a) => ({
       id: `new-${a.section}`,
       label: a.label,

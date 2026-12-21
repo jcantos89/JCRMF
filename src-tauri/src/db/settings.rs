@@ -8,7 +8,11 @@ use crate::error::{AppError, AppResult};
 
 /// Chaves aceitas — impede que o frontend grave lixo arbitrário.
 /// O logo (`firm_logo`) tem comando próprio, com validação da imagem.
-pub const ALLOWED_KEYS: &[&str] = &["firm_name", "accent_color", "default_oab"];
+/// `default_oab` não é mais usada (0.1.0), mas segue aceita para não quebrar dados antigos.
+pub const ALLOWED_KEYS: &[&str] = &["firm_name", "accent_color", "default_oab", "close_to_tray"];
+
+/// Chaves internas, gravadas só pelo próprio núcleo.
+pub const TRAY_HINT_KEY: &str = "tray_hint_shown";
 
 pub const LOGO_KEY: &str = "firm_logo";
 /// Tamanho máximo da imagem decodificada.
@@ -27,6 +31,9 @@ pub fn set(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
     if key == "accent_color" && !is_hex_color(value) {
         return Err(AppError::validation("Cor inválida. Use o formato #RRGGBB."));
     }
+    if key == "close_to_tray" && !matches!(value, "0" | "1") {
+        return Err(AppError::validation("Valor inválido."));
+    }
     if key == "firm_name" && value.trim().is_empty() {
         return Err(AppError::validation("Informe o nome do escritório."));
     }
@@ -36,6 +43,30 @@ pub fn set(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
         params![key, value.trim()],
     )?;
     Ok(())
+}
+
+pub fn get(conn: &Connection, key: &str) -> AppResult<Option<String>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+/// Grava uma chave interna (sem passar pela lista do frontend).
+pub fn set_internal(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+/// Fechar a janela mantém o app na bandeja? (padrão: sim)
+pub fn close_to_tray(conn: &Connection) -> AppResult<bool> {
+    Ok(get(conn, "close_to_tray")?.as_deref() != Some("0"))
 }
 
 /// Grava o logo como data URL (PNG, JPEG ou WebP), conferindo o conteúdo real da imagem.

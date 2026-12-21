@@ -2,10 +2,11 @@
   // Linha de tarefa: marcar como concluída (clique ou Espaço), abrir para editar (Enter).
   import { api, errorMessage, type Task } from "../api";
   import { formatCaseNumber } from "../documents";
-  import { bucketOf, dueLabel } from "../tasks";
+  import { bucketOf, dueLabel, reminderShort } from "../tasks";
   import { toast } from "../toast.svelte";
   import { ui } from "../ui.svelte";
   import Badge from "./Badge.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     task,
@@ -48,7 +49,7 @@
     {#if done}<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}
   </button>
   <button class="body" onclick={() => onedit(task)} {onkeydown}
-    aria-label={`${task.title}, ${dueLabel(task.due_date, task.status, today)}${done ? ", concluída" : ""}. Espaço conclui, Enter abre.`}>
+    aria-label={`${task.title}, ${dueLabel(task.due_date, task.status, today)}${task.due_time ? ` às ${task.due_time}` : ""}${done ? ", concluída" : ""}. Espaço conclui, Enter abre.`}>
     <span class="title">{task.title}</span>
     {#if showLinks && (task.case_id || task.client_name || task.assignee_name)}
       <span class="meta muted">
@@ -61,7 +62,13 @@
   <span class="right">
     {#if task.status === "Em andamento"}<Badge label="Em andamento" />{/if}
     {#if task.priority === "Alta" || task.priority === "Urgente"}<Badge label={task.priority} />{/if}
-    <span class={["due", bucket]}>{dueLabel(task.due_date, task.status, today)}</span>
+    {#if task.reminder_minutes && !done}
+      <span class={["bell", { sent: !!task.reminder_sent_at }]}
+        title={task.reminder_sent_at ? "Lembrete já mostrado" : `Lembrete ${reminderShort(task.reminder_minutes)} antes`}>
+        <Icon name="bell" size={13} /><span class="sr">Lembrete {reminderShort(task.reminder_minutes)} antes</span>
+      </span>
+    {/if}
+    <span class={["due", bucket]}>{dueLabel(task.due_date, task.status, today)}{task.due_time ? ` · ${task.due_time}` : ""}</span>
   </span>
 </li>
 
@@ -88,4 +95,7 @@
   .due { font-size: 0.85rem; white-space: nowrap; color: var(--text-muted); text-align: right; }
   .due.atrasadas { color: var(--danger); font-weight: 600; }
   .due.hoje { color: var(--warning); font-weight: 600; }
+  .bell { display: inline-flex; color: var(--accent); }
+  .bell.sent { color: var(--text-muted); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

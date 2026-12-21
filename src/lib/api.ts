@@ -18,6 +18,7 @@ export interface AppInfo {
   schema_version: number;
   data_dir: string;
   db_file: string;
+  tray_available: boolean;
 }
 
 export type Settings = Record<string, string>;
@@ -232,6 +233,11 @@ export interface Task {
   title: string;
   description: string | null;
   due_date: string | null;
+  /** "HH:MM" */
+  due_time: string | null;
+  /** antecedência do lembrete, em minutos */
+  reminder_minutes: number | null;
+  reminder_sent_at: string | null;
   priority: string;
   status: string;
   case_id: number | null;
@@ -245,8 +251,24 @@ export interface Task {
 
 export type TaskInput = Pick<
   Task,
-  "title" | "description" | "due_date" | "priority" | "status" | "case_id" | "client_id" | "assigned_to"
+  | "title"
+  | "description"
+  | "due_date"
+  | "due_time"
+  | "reminder_minutes"
+  | "priority"
+  | "status"
+  | "case_id"
+  | "client_id"
+  | "assigned_to"
 >;
+
+/** Lembrete disparado pelo núcleo (evento "reminder"). */
+export interface ReminderMessage {
+  task_id: number;
+  title: string;
+  body: string;
+}
 
 export interface TaskFilter {
   query?: string;
@@ -435,6 +457,8 @@ export interface SeedReport {
 
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
+  quit: () => call<void>("app_quit"),
+  testNotification: () => call<void>("notifications_test"),
   settings: {
     get: () => call<Settings>("settings_get"),
     set: (key: string, value: string) => call<void>("settings_set", { key, value }),
@@ -464,6 +488,7 @@ export const api = {
   },
   tasks: {
     list: (filter: TaskFilter) => call<Task[]>("tasks_list", { filter }),
+    get: (id: number) => call<Task>("tasks_get", { id }),
     create: (input: TaskInput) => call<Task>("tasks_create", { input }),
     update: (id: number, input: TaskInput) => call<Task>("tasks_update", { id, input }),
     setStatus: (id: number, status: string) => call<Task>("tasks_set_status", { id, status }),

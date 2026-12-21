@@ -17,6 +17,7 @@
   let saving = $state(false);
   let nameError = $state("");
   let hasData = $state(true);
+  let closeToTray = $state(true);
   /** Operação longa em andamento (desabilita os botões). */
   let busy = $state<string | null>(null);
   let fileInput = $state<HTMLInputElement>();
@@ -29,6 +30,7 @@
       firmName = s.firm_name ?? "";
       accent = s.accent_color ?? "#1f6feb";
       lastBackup = s.last_backup_at ?? null;
+      closeToTray = s.close_to_tray !== "0";
       [info, hasData, locals] = await Promise.all([api.appInfo(), api.dev.hasData(), api.maintenance.localBackups()]);
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -54,6 +56,25 @@
       toast(errorMessage(err), "error");
     } finally {
       saving = false;
+    }
+  }
+
+  // ---- lembretes e bandeja
+  async function setCloseToTray(on: boolean) {
+    try {
+      await api.settings.set("close_to_tray", on ? "1" : "0");
+      closeToTray = on;
+      toast(on ? "Fechar a janela mantém o LawCRM na bandeja." : "Fechar a janela encerra o LawCRM.");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
+
+  async function testNotification() {
+    try {
+      await api.testNotification();
+    } catch (err) {
+      toast(errorMessage(err), "error");
     }
   }
 
@@ -235,6 +256,29 @@
 
   <Advogados />
 
+  <section class="card form" aria-labelledby="rm-title">
+    <h2 id="rm-title">Lembretes e bandeja</h2>
+    <p class="muted intro">
+      Tarefas com lembrete geram uma notificação do sistema na antecedência escolhida. Os lembretes só chegam com o
+      LawCRM aberto — por isso, ao fechar a janela, ele pode continuar rodando na bandeja do sistema.
+    </p>
+    {#if info?.tray_available === false}
+      <p class="status"><span class="warn"><Icon name="alert" size={15} />Bandeja indisponível neste sistema</span>
+        — fechar a janela encerra o app. No Linux, confira se <code>libayatana-appindicator</code> e
+        <code>shared-mime-info</code> estão instalados.</p>
+    {:else}
+      <label class="check">
+        <input type="checkbox" checked={closeToTray} onchange={(e) => setCloseToTray(e.currentTarget.checked)} />
+        <span>Ao fechar a janela, manter o LawCRM na bandeja
+          <span class="hint muted">Para encerrar: <strong>Sair</strong> no ícone da bandeja ou <kbd>Ctrl+Q</kbd>.
+          Abrir o LawCRM de novo traz a janela de volta.</span></span>
+      </label>
+    {/if}
+    <div class="actions">
+      <button onclick={testNotification}><Icon name="bell" size={15} /> Testar notificação</button>
+    </div>
+  </section>
+
   <section class="card form" aria-labelledby="tr-title">
     <h2 id="tr-title">Levar para outro computador</h2>
     <p class="muted intro">
@@ -366,6 +410,9 @@
   .logo-actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
   .logo-actions .hint { flex-basis: 100%; font-size: 0.82rem; }
   .hint { font-size: 0.82rem; }
+  .check { display: flex; gap: 0.6rem; align-items: flex-start; font-weight: 500; cursor: pointer; }
+  .check input { width: auto; margin-top: 0.2rem; flex: none; }
+  .check > span { display: grid; gap: 0.15rem; }
   .danger { color: var(--danger); }
   .intro { margin: -0.4rem 0 0; }
   .status { font-size: 0.9rem; }

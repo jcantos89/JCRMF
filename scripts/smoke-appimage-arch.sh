@@ -2,8 +2,9 @@
 # Teste de fumaça do AppImage num Arch Linux limpo (container), sem rede.
 #
 # Verifica: o AppImage monta via FUSE e abre a janela com o WebView; o banco é criado
-# na pasta XDG do usuário; fechar a janela encerra tudo (código 0, sem processos
-# restantes, WAL zerado, "encerrando" no log).
+# na pasta XDG do usuário; a bandeja funciona com a libayatana-appindicator que vem
+# dentro do AppImage (fechar a janela só a esconde); SIGTERM (desligamento do sistema)
+# encerra tudo limpo (código 0, sem processos restantes, WAL zerado, "encerrando" no log).
 #
 # Uso: scripts/smoke-appimage-arch.sh <LawCRM.AppImage> [pasta-de-saida]
 # Requer: docker, python3-xlib, Xvfb (se não houver DISPLAY), ImageMagick (opcional, captura de tela).
@@ -80,8 +81,16 @@ docker exec "$NAME" pgrep -f WebKitWebProcess >/dev/null || fail "WebView caiu a
 command -v import >/dev/null && import -window root "$OUT/arch-appimage.png" || true
 docker exec "$NAME" ps -eo pid,ppid,user,stat,comm >"$OUT/processos.txt"
 
-log "Fechando a janela (WM_DELETE_WINDOW)"
+grep -q "bandeja indisponível" "$(LOGFILE)" && fail "a libayatana-appindicator deveria vir dentro do AppImage"
+
+log "Fechando a janela (WM_DELETE_WINDOW): deve continuar na bandeja"
 python3 "$HERE/close-window.py" LawCRM || fail "janela LawCRM não encontrada"
+sleep 3
+[ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = true ] || fail "fechar a janela deveria manter o app na bandeja"
+docker exec "$NAME" pgrep -x lawcrm >/dev/null || fail "o processo do app sumiu"
+
+log "Encerrando com SIGTERM (como no desligamento do sistema)"
+docker exec "$NAME" pkill -TERM -x lawcrm || fail "processo lawcrm não encontrado"
 for _ in $(seq 30); do
   [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = false ] && break
   sleep 1
@@ -95,4 +104,4 @@ WAL="$DATA/lawcrm/lawcrm.sqlite3-wal"
 [ ! -s "$WAL" ] || fail "WAL não foi esvaziado no encerramento"
 cp "$(LOGFILE)" "$OUT/lawcrm.log"
 
-log "OK: AppImage abriu no Arch limpo, sem rede, e encerrou limpo (código 0, sem processos restantes)."
+log "OK: AppImage abriu no Arch limpo, sem rede, ficou na bandeja ao fechar e encerrou limpo no SIGTERM (código 0, sem processos restantes)."

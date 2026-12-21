@@ -1,4 +1,5 @@
 // Atalhos globais. Ctrl e ⌘ são equivalentes.
+import { api } from "./api";
 import { router, SECTIONS } from "./router.svelte";
 import { ui } from "./ui.svelte";
 
@@ -9,6 +10,12 @@ export function handleGlobalKeydown(e: KeyboardEvent) {
   if (mod && !e.shiftKey && key === "k") {
     e.preventDefault();
     ui.paletteOpen = !ui.paletteOpen;
+    return;
+  }
+  if (mod && !e.shiftKey && key === "q") {
+    // Encerra de verdade, mesmo com a bandeja ativa.
+    e.preventDefault();
+    api.quit().catch(() => {});
     return;
   }
   if (mod && e.shiftKey && key === "t") {

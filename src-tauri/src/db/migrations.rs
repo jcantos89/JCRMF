@@ -11,6 +11,7 @@ const MIGRATIONS_SLICE: &[M<'static>] = &[
     M::up(include_str!("../../migrations/0001_init.sql")),
     // recria a tabela cases: confere as chaves estrangeiras antes de gravar
     M::up(include_str!("../../migrations/0002_qualificacao.sql")).foreign_key_check(),
+    M::up(include_str!("../../migrations/0003_lembretes.sql")),
 ];
 
 /// Versão de esquema mais recente que este binário conhece.
@@ -61,7 +62,7 @@ mod tests {
     }
 
     #[test]
-    fn v1_data_survives_upgrade_to_v2() {
+    fn v1_data_survives_upgrade_to_latest() {
         let mut c = Connection::open_in_memory().unwrap();
         c.pragma_update(None, "foreign_keys", "ON").unwrap();
         MIGRATIONS.to_version(&mut c, 1).unwrap();
@@ -74,7 +75,17 @@ mod tests {
         )
         .unwrap();
         apply(&mut c).unwrap();
-        assert_eq!(schema_version(&c).unwrap(), 2);
+        assert_eq!(schema_version(&c).unwrap(), LATEST);
+        let (time, rem): (Option<String>, Option<i64>) = c
+            .query_row("SELECT due_time, reminder_minutes FROM tasks", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(
+            (time, rem),
+            (None, None),
+            "tarefas antigas ficam sem lembrete"
+        );
         let fk: i64 = c
             .pragma_query_value(None, "foreign_keys", |r| r.get(0))
             .unwrap();

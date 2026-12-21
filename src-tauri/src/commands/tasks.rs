@@ -10,6 +10,11 @@ pub fn tasks_list(state: State<'_, AppState>, filter: TaskFilter) -> AppResult<V
 }
 
 #[tauri::command]
+pub fn tasks_get(state: State<'_, AppState>, id: i64) -> AppResult<Task> {
+    tasks::get(&*state.db.conn()?, id)
+}
+
+#[tauri::command]
 pub fn tasks_create(state: State<'_, AppState>, input: TaskInput) -> AppResult<Task> {
     let t = tasks::create(&*state.db.conn()?, input)?;
     tracing::info!(id = t.id, "tarefa criada");

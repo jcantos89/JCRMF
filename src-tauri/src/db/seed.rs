@@ -418,10 +418,26 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
         ("Agendar perícia", 4, "Alta", "Em andamento", Some(3), None),
         ("Conferir publicação no DJe", 0, "Média", "Pendente", Some(7), None),
     ];
+    // hora e lembrete de algumas tarefas: (índice, hora, antecedência em minutos).
+    // Só prazos a partir de depois de amanhã têm lembrete, para não disparar avisos ao carregar.
+    let timed: [(usize, &str, Option<i64>); 7] = [
+        (0, "17:00", None),
+        (14, "09:00", None),
+        (4, "14:00", Some(1440)),
+        (7, "10:00", Some(60)),
+        (6, "17:00", Some(1440)),
+        (8, "18:00", Some(10080)),
+        (13, "09:30", None),
+    ];
     for (i, (title, due, prio, status, case_idx, client_idx)) in tasks.iter().enumerate() {
+        let (time, reminder) = timed
+            .iter()
+            .find(|(j, ..)| *j == i)
+            .map_or((None, None), |(_, t, r)| (Some(*t), *r));
         tx.execute(
-            "INSERT INTO tasks (title, due_date, priority, status, case_id, client_id, assigned_to)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO tasks (title, due_date, priority, status, case_id, client_id, assigned_to,
+                                due_time, reminder_minutes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 title,
                 d(today, *due),
@@ -433,6 +449,8 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
                     .or(case_idx.map(|c| case_client[c]))
                     .map(|c| client_ids[c]),
                 lawyer_ids[i % lawyer_ids.len()],
+                time,
+                reminder,
             ],
         )?;
     }
@@ -660,6 +678,21 @@ mod tests {
             )
             .unwrap();
         assert_eq!(extra, 2);
+
+        // lembretes de exemplo: nenhum dispara ao carregar, todos disparam nos próximos dias
+        let now = NaiveDate::from_ymd_opt(2026, 6, 15)
+            .unwrap()
+            .and_hms_opt(23, 59, 0)
+            .unwrap();
+        assert!(crate::reminders::take_due(&c, now).unwrap().is_empty());
+        let fired: usize = (1..=10)
+            .map(|d| {
+                crate::reminders::take_due(&c, now + Duration::days(d))
+                    .unwrap()
+                    .len()
+            })
+            .sum();
+        assert_eq!(fired, 4);
         assert!(seed_demo(&mut c).is_err());
     }
 }
