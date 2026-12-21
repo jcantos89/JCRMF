@@ -1,7 +1,7 @@
 //! Dados de demonstração (nomes fictícios, CPF/CNPJ e CNJ com DV válidos).
 //! Datas são relativas a hoje, para o dashboard sempre parecer "vivo".
 
-use chrono::{Datelike, Duration, Local, NaiveDate};
+use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
@@ -28,6 +28,15 @@ type SeedTask = (
     Option<usize>,
 );
 /// (conta banco?, direção, valor, categoria, descrição, dia relativo, status, processo idx, cliente idx)
+/// (dia do mês, direção, valor, categoria, descrição, cliente idx?)
+type SeedRecurring = (
+    u32,
+    &'static str,
+    i64,
+    &'static str,
+    &'static str,
+    Option<usize>,
+);
 type SeedTx = (
     bool,
     &'static str,
@@ -339,7 +348,7 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
 
     // ---- lançamentos: (conta banco?, direção, valor, categoria, descrição, dia relativo, status, processo idx?, cliente idx?)
     #[rustfmt::skip]
-    let txs: [SeedTx; 24] = [
+    let txs: [SeedTx; 15] = [
         (true, "in", 500_000, "Honorários", "Honorários iniciais", -60, "Recebido", Some(0), Some(0)),
         (true, "in", 350_000, "Honorários", "Parcela 1/3", -40, "Recebido", Some(2), Some(1)),
         (true, "in", 350_000, "Honorários", "Parcela 2/3", -10, "Previsto", Some(2), Some(1)),
@@ -350,17 +359,8 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
         (false, "in", 45_000, "Reembolso de custas", "Reembolso de custas", -3, "Recebido", Some(4), Some(3)),
         (true, "in", 600_000, "Honorários", "Honorários — família", 8, "Previsto", Some(7), Some(6)),
         (true, "in", 300_000, "Honorários", "Honorários iniciais", -15, "Recebido", Some(5), Some(4)),
-        (true, "in", 180_000, "Honorários", "Mensalidade consultiva", -1, "Recebido", None, Some(7)),
-        (true, "in", 180_000, "Honorários", "Mensalidade consultiva", 29, "Previsto", None, Some(7)),
-        (true, "out", 450_000, "Aluguel", "Aluguel do escritório", -20, "Pago", None, None),
-        (true, "out", 450_000, "Aluguel", "Aluguel do escritório", 10, "Previsto", None, None),
-        (true, "out", 650_000, "Salários", "Folha — assistente e estagiário", -15, "Pago", None, None),
-        (true, "out", 650_000, "Salários", "Folha — assistente e estagiário", 15, "Previsto", None, None),
         (false, "out", 18_750, "Custas processuais", "Guia de custas iniciais", -55, "Pago", Some(0), Some(0)),
         (false, "out", 32_400, "Custas processuais", "Preparo de apelação", 5, "Previsto", Some(8), Some(7)),
-        (true, "out", 89_900, "Software e assinaturas", "Assinatura de pesquisa jurisprudencial", -8, "Pago", None, None),
-        (true, "out", 215_000, "Impostos", "DAS Simples Nacional", -12, "Pago", None, None),
-        (true, "out", 215_000, "Impostos", "DAS Simples Nacional", 18, "Previsto", None, None),
         (false, "out", 12_350, "Material de escritório", "Papel, toner e envelopes", -6, "Pago", None, None),
         (false, "out", 9_800, "Outras despesas", "Deslocamento para audiência", -2, "Pago", Some(2), Some(1)),
         (true, "in", 150_000, "Outras receitas", "Palestra em associação comercial", -30, "Recebido", None, None),
@@ -386,6 +386,67 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
     }
     rep.transactions = txs.len();
 
+    // ---- recorrentes: um de cada por mês, de 11 meses atrás até o mês que vem.
+    // Até hoje ficam realizados; depois, previstos. Assim o gráfico de 12 meses tem histórico.
+    #[rustfmt::skip]
+    let monthly: [SeedRecurring; 5] = [
+        (5, "in", 180_000, "Honorários", "Mensalidade consultiva", Some(7)),
+        (5, "out", 650_000, "Salários", "Folha — assistente e estagiário", None),
+        (8, "out", 89_900, "Software e assinaturas", "Assinatura de pesquisa jurisprudencial", None),
+        (10, "out", 450_000, "Aluguel", "Aluguel do escritório", None),
+        (20, "out", 215_000, "Impostos", "DAS Simples Nacional", None),
+    ];
+    // Honorários avulsos dos meses mais antigos (os dois últimos meses já têm lançamentos acima).
+    const FEES: [i64; 10] = [
+        1_450_000, 1_820_000, 1_290_000, 2_150_000, 1_600_000, 1_380_000, 1_940_000, 1_520_000,
+        1_760_000, 1_480_000,
+    ];
+    let first = today.with_day(1).unwrap_or(today);
+    for k in -1i32..=11 {
+        let month = if k >= 0 {
+            first.checked_sub_months(Months::new(k as u32))
+        } else {
+            first.checked_add_months(Months::new(1))
+        };
+        let Some(month) = month else { continue };
+        let mut items: Vec<SeedRecurring> = monthly.to_vec();
+        if (2..=11).contains(&k) {
+            let i = (k - 2) as usize;
+            items.push((
+                15,
+                "in",
+                FEES[i],
+                "Honorários",
+                "Honorários — consultoria e êxito",
+                Some(i % client_ids.len()),
+            ));
+        }
+        for (day, dir, amount, cat, desc, client) in items {
+            let date = month.with_day(day).unwrap_or(month);
+            let status = match (date <= today, dir) {
+                (false, _) => "Previsto",
+                (true, "in") => "Recebido",
+                (true, _) => "Pago",
+            };
+            tx.execute(
+                "INSERT INTO transactions (account_id, direction, amount_cents, category, description, date,
+                                           client_id, status, payment_method)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'PIX')",
+                params![
+                    bank_id,
+                    dir,
+                    amount,
+                    cat,
+                    desc,
+                    date.format("%Y-%m-%d").to_string(),
+                    client.map(|c| client_ids[c]),
+                    status
+                ],
+            )?;
+            rep.transactions += 1;
+        }
+    }
+
     tx.commit()?;
     Ok(rep)
 }
@@ -394,6 +455,42 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
 mod tests {
     use super::*;
     use crate::db::Db;
+
+    #[test]
+    fn recurring_entries_once_per_month() {
+        let db = Db::open_in_memory().unwrap();
+        let mut c = db.conn().unwrap();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        seed_demo_at(&mut c, today).unwrap();
+        // um aluguel por mês, de jan/2026 a jan/2027; até hoje pago, depois previsto
+        let rents: Vec<(String, String)> = c
+            .prepare("SELECT substr(date, 1, 7), status FROM transactions WHERE category = 'Aluguel' ORDER BY date")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(rents.len(), 13);
+        assert_eq!(rents[0], ("2026-01".to_string(), "Pago".to_string()));
+        assert_eq!(
+            rents[11],
+            ("2026-12".to_string(), "Previsto".to_string()),
+            "dia 10 ainda não chegou"
+        );
+        // o escritório fecha o ano no azul
+        let cash = crate::db::finance::list_accounts(&c, false)
+            .unwrap()
+            .iter()
+            .map(|a| a.balance.current)
+            .sum::<i64>();
+        assert!(cash > 0, "saldo {cash}");
+        let o = crate::db::dashboard::overview(&c, "2026-12-03").unwrap();
+        let past = &o.monthly[..o.monthly.len() - 1];
+        assert!(
+            past.iter().all(|m| m.income > 0 && m.expense > 0),
+            "meses anteriores têm movimento"
+        );
+    }
 
     #[test]
     fn seeds_valid_data_once() {

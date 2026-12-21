@@ -4,6 +4,7 @@
 pub mod app;
 pub mod cases;
 pub mod clients;
+pub mod dashboard;
 pub mod dev;
 pub mod finance;
 pub mod search;

@@ -380,7 +380,7 @@ pub const PAYMENT_METHODS: [&str; 7] = [
     "Outro",
 ];
 
-const TX_SELECT: &str =
+pub(crate) const TX_SELECT: &str =
     "SELECT t.id, t.account_id, a.name, t.direction, t.amount_cents, t.category, t.description,
         t.date, t.case_id, k.number, t.client_id, c.name, t.status, t.payment_method, t.created_at
      FROM transactions t
@@ -388,7 +388,7 @@ const TX_SELECT: &str =
      LEFT JOIN cases k ON k.id = t.case_id
      LEFT JOIN clients c ON c.id = t.client_id";
 
-fn map_tx(r: &Row<'_>) -> rusqlite::Result<Transaction> {
+pub(crate) fn map_tx(r: &Row<'_>) -> rusqlite::Result<Transaction> {
     Ok(Transaction {
         id: r.get(0)?,
         account_id: r.get(1)?,

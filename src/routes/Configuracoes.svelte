@@ -103,7 +103,7 @@
     <div class="demo">
       <div>
         <strong>Dados de demonstração</strong>
-        <p class="muted">10 clientes, 12 processos, 15 tarefas e 24 lançamentos fictícios para explorar o app.
+        <p class="muted">10 clientes, 12 processos, 15 tarefas e um ano de lançamentos fictícios para explorar o app.
           Disponível apenas com o banco vazio.</p>
       </div>
       <button onclick={seed} disabled={hasData || seeding}>{seeding ? "Carregando…" : "Carregar exemplos"}</button>

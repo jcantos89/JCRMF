@@ -84,6 +84,7 @@ pub fn run() {
             commands::finance::transactions_delete,
             commands::finance::finance_summary,
             commands::finance::finance_pnl,
+            commands::dashboard::dashboard_overview,
             commands::dev::seed_demo,
             commands::dev::has_data,
         ])

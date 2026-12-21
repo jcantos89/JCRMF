@@ -331,6 +331,36 @@ export interface PnlFilter {
   date_to?: string | null;
 }
 
+// ---------------------------------------------------------------- dashboard
+export interface RecentEvent {
+  id: number;
+  case_id: number;
+  case_number: string | null;
+  client_name: string;
+  date: string;
+  kind: string;
+  description: string;
+}
+
+export interface MonthPoint {
+  month: string; // "AAAA-MM"
+  income: number;
+  expense: number;
+}
+
+export interface Overview {
+  today: string;
+  counts: { active_clients: number; active_cases: number; open_tasks: number; overdue_tasks: number; today_tasks: number };
+  cash: number;
+  month: Summary;
+  overdue_receivable: number;
+  overdue_payable: number;
+  agenda: Task[];
+  due: Transaction[];
+  recent_events: RecentEvent[];
+  monthly: MonthPoint[];
+}
+
 export interface SeedReport {
   lawyers: number;
   clients: number;
@@ -347,6 +377,7 @@ export const api = {
     set: (key: string, value: string) => call<void>("settings_set", { key, value }),
   },
   search: (query: string) => call<SearchHit[]>("global_search", { query }),
+  dashboard: () => call<Overview>("dashboard_overview"),
   clients: {
     list: (filter: ClientFilter) => call<ClientListItem[]>("clients_list", { filter }),
     detail: (id: number) => call<ClientDetail>("clients_detail", { id }),

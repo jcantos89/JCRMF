@@ -7,7 +7,7 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 5 (Financeiro)** concluída — contas com saldo, lançamentos com baixa em um toque, categorias e resultado por cliente/processo.
+> Status: **Fase 6 (Dashboard)** concluída — agenda, vencimentos, saldo, últimos andamentos e gráfico de receitas × despesas.
 > Veja [Roadmap](#roadmap).
 
 ---
@@ -125,6 +125,7 @@ O instalador sai em `src-tauri\target\release\bundle\nsis\`.
 | `↑` `↓` / `Espaço` / `Enter` | Lista de tarefas: navegar / concluir / abrir |
 | `↑` `↓` / `Espaço` / `Enter` | Lançamentos: navegar / dar baixa (recebido/pago) / abrir |
 | `[` `]`           | Financeiro: período anterior / próximo |
+| `←` `→` (gráfico focado) | Dashboard: percorre os meses do gráfico |
 | `←` `→` (cartão no quadro) | Muda o status da tarefa          |
 | `Esc`             | Fecha painel/paleta/diálogo            |
 
@@ -161,6 +162,6 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 3. ✅ Processos (máscara e DV do CNJ, status, andamentos em linha do tempo)
 4. ✅ Tarefas (lista por prazo e quadro, hoje/atrasadas, criação rápida vinculada à tela)
 5. ✅ Financeiro (contas e saldos, lançamentos previstos/realizados, categorias, resumo do período, resultado por cliente/processo)
-6. Dashboard
+6. ✅ Dashboard (tarefas de hoje/atrasadas, vencimentos com baixa, saldo em contas, andamentos recentes, receitas × despesas em 12 meses)
 7. Configurações (logo, backup .zip, abrir pasta de dados, dados demo)
 8. Empacotamento e release (AppImage + NSIS, CI)
