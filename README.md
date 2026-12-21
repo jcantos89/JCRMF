@@ -7,14 +7,17 @@ sem chamadas de rede em tempo de execução.
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **Fase 7 (Configurações)** concluída — logo do escritório, backup e restauração em .zip, cópias de segurança automáticas, abrir pasta de dados, recomeçar/apagar dados.
+> Status: **Fase 8 (Empacotamento)** concluída — AppImage e instalador NSIS gerados e testados no CI (Arch limpo e Windows), release com checksums a partir de tags.
 > Veja [Roadmap](#roadmap).
 
 ---
 
 ## Rodar no Arch Linux
 
-1. Baixe `lawcrm-<versão>-linux-x86_64.AppImage` na página de Releases.
+1. Baixe `lawcrm-<versão>-linux-x86_64.AppImage` na página de Releases (confira com o `SHA256SUMS.txt`):
+   ```bash
+   sha256sum -c --ignore-missing SHA256SUMS.txt
+   ```
 2. Torne executável e rode:
    ```bash
    chmod +x lawcrm-*-linux-x86_64.AppImage
@@ -22,28 +25,41 @@ sem chamadas de rede em tempo de execução.
    ```bash
    ./lawcrm-*-linux-x86_64.AppImage
    ```
-3. Se faltar o WebKitGTK (raro no Arch — já vem com a maioria dos desktops):
+3. Se aparecer *"Cannot mount AppImage, please check your FUSE setup"*, instale o FUSE 2:
    ```bash
-   sudo pacman -S webkit2gtk-4.1
-   ```
-4. (Opcional, só se um ícone de bandeja for adicionado no futuro):
-   ```bash
-   sudo pacman -S libappindicator-gtk3
+   sudo pacman -S fuse2
    ```
 
-Funciona também em Manjaro, EndeavourOS e CachyOS (mesmos pacotes).
+Funciona também em Manjaro, EndeavourOS e CachyOS. Não precisa instalar `webkit2gtk`.
 
-### Limitação importante: WebKitGTK do sistema
+### O que vai dentro do AppImage e o que vem do sistema
 
-O AppImage **não** embute o WebKitGTK — isso não é viável (é enorme e depende de GPU/GStreamer do sistema).
-Ele usa o `webkit2gtk-4.1` instalado no host, presente por padrão em:
-Arch e derivados, Ubuntu 22.04+, Debian 12+, Fedora 38+.
-Distribuições mais antigas que só têm `webkit2gtk-4.0` **não** são suportadas.
+O AppImage é gerado pelo `tauri build --bundles appimage` (sem empacotamento manual) e **traz o WebKitGTK 4.1,
+o GTK 3 e suas dependências como bibliotecas dinâmicas** (`.so` dentro da imagem — nada é linkado estaticamente).
+Do sistema ele usa só o que todo desktop Linux já tem e que não pode ser embutido com segurança:
+glibc, X11/Wayland, Mesa (libGL/EGL/GBM, libdrm), fontconfig/freetype/harfbuzz/fribidi e o FUSE 2.
+
+Áudio/vídeo do WebKit (GStreamer) não é embutido — o app não usa mídia. A mensagem
+*"GStreamer element appsink not found"* no terminal é inofensiva.
+
+**Verificado** num Arch Linux limpo (container `archlinux:latest` só com as bibliotecas acima, **sem**
+`gtk3`/`webkit2gtk`, **sem rede**, usuário comum, AppImage montado via FUSE): o app abre, cria o banco em
+`~/.local/share/lawcrm/` e, ao fechar a janela, encerra com código 0, sem processos restantes e com o WAL
+do SQLite zerado. O mesmo teste roda no CI a cada push (`scripts/smoke-appimage-arch.sh`).
 
 ## Rodar no Windows
 
-Baixe e execute `lawcrm-<versão>-windows-x86_64-setup.exe`. A instalação é por usuário (não pede administrador).
-Requer o **WebView2 Runtime** (já incluso no Windows 10 atualizado e no Windows 11; o instalador baixa se faltar).
+Baixe e execute `lawcrm-<versão>-windows-x86_64-setup.exe`. A instalação é por usuário (não pede administrador)
+e vai para `%LOCALAPPDATA%\LawCRM`.
+
+- O instalador ainda **não é assinado**: o SmartScreen pode mostrar "O Windows protegeu o computador".
+  Clique em **Mais informações → Executar assim mesmo** (confira antes o SHA-256 com o `SHA256SUMS.txt`).
+- Requer o **WebView2 Runtime**, que já vem no Windows 11 e no Windows 10 atualizado. Só se ele faltar, o
+  instalador baixa o runtime da Microsoft (única ação de rede, e só na instalação; o app nunca acessa a rede).
+- **Desinstalar** (Configurações do Windows → Aplicativos) remove o programa mas **mantém seus dados** em
+  `%APPDATA%\seuescritorio\LawCRM\data\`. Faça um backup antes se for trocar de computador.
+
+O CI instala, abre, fecha e desinstala o app num Windows limpo a cada push (`scripts/smoke-windows.ps1`).
 
 ## Onde ficam os dados
 
@@ -74,11 +90,8 @@ As cópias locais protegem contra erros, não contra perda ou defeito do computa
 
 ## Compilar a partir do código
 
-Pré-requisitos comuns: **Rust stable** (via rustup), **Node.js 20+** e o CLI do Tauri:
-
-```bash
-cargo install tauri-cli --version "^2" --locked
-```
+Pré-requisitos comuns: **Rust stable** (via rustup) e **Node.js 22+**. A CLI do Tauri vem do `npm ci`
+(devDependency) — não precisa de `cargo install`.
 
 ### Arch Linux
 
@@ -89,7 +102,10 @@ sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg
 make dev           # modo desenvolvimento (hot reload)
 ```
 ```bash
-make build-linux   # = cargo tauri build --bundles appimage
+make build-linux   # = npx tauri build --bundles appimage
+```
+```bash
+make smoke-linux   # abre o AppImage num Arch limpo (requer Docker) e confere o encerramento
 ```
 
 O AppImage sai em `src-tauri/target/release/bundle/appimage/`.
@@ -104,24 +120,43 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev
 
 1. **Visual Studio Build Tools** com a carga "Desenvolvimento para desktop com C++" (toolchain **MSVC**).
 2. Rust com o target MSVC (padrão do rustup no Windows: `stable-x86_64-pc-windows-msvc`).
-3. Node.js 20+.
+3. Node.js 22+.
 4. WebView2 Runtime (já presente no Windows 10/11 atualizado).
 
 ```powershell
-make build-windows   # ou: cargo tauri build --bundles nsis
+make build-windows   # ou: npx tauri build --bundles nsis
 ```
 
 O instalador sai em `src-tauri\target\release\bundle\nsis\`.
+
+### CI e lançamento de versões
+
+- **`ci.yml`** (todo push e PR): tipos e testes do frontend, `cargo fmt`, `clippy -D warnings`, testes Rust,
+  versões alinhadas; depois **`build.yml`** gera o AppImage e o instalador NSIS, roda os testes Rust também no
+  Windows e os testes de fumaça dos dois sistemas. Os instaladores ficam nos *artifacts* do run.
+- **`release.yml`** (tags `v*`): confere que a tag é igual à versão do app, roda o mesmo `build.yml` e cria um
+  **rascunho de release** com os dois instaladores e o `SHA256SUMS.txt`. Revise e publique pelo GitHub.
+
+Para lançar a versão 0.2.0:
+
+```bash
+make version V=0.2.0   # atualiza package.json, Cargo.toml, Cargo.lock e tauri.conf.json
+```
+```bash
+git commit -am "Versão 0.2.0" && git tag v0.2.0 && git push && git push origin v0.2.0
+```
 
 ### Comandos úteis
 
 | Comando              | O que faz                                          |
 |----------------------|----------------------------------------------------|
-| `make dev`           | `cargo tauri dev`                                  |
+| `make dev`           | `npx tauri dev`                                    |
 | `make build-linux`   | AppImage                                           |
 | `make build-windows` | Instalador NSIS (rodar no Windows)                 |
+| `make smoke-linux`   | Teste de fumaça do AppImage num Arch limpo (Docker) |
 | `make test`          | `cargo test` + `vitest`                            |
-| `make check`         | `svelte-check`, `clippy -D warnings`, `cargo fmt --check` |
+| `make check`         | versões, `svelte-check`, `clippy -D warnings`, `cargo fmt --check` |
+| `make version V=x.y.z` | Muda a versão nos três arquivos               |
 | `make icons`         | Regenera ícones a partir de `app-icon.png`         |
 
 ---
@@ -160,6 +195,8 @@ src-tauri/
   src/db/                Repositórios — todo SQL vive aqui
   src/domain/            Regras puras: dinheiro, CPF/CNPJ, CNJ, saldos
   src/backup.rs          Backup .zip, restauração, cópias de segurança e rotação
+scripts/                 Testes de fumaça (Arch limpo via Docker, Windows) e checagem de versão
+.github/workflows/       ci.yml (todo push), build.yml (instaladores + fumaça), release.yml (tags)
 ```
 
 Diálogos de arquivo e "abrir pasta" são feitos pelo backend (plugins `dialog` e `opener`); o frontend não tem
@@ -185,4 +222,4 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 5. ✅ Financeiro (contas e saldos, lançamentos previstos/realizados, categorias, resumo do período, resultado por cliente/processo)
 6. ✅ Dashboard (tarefas de hoje/atrasadas, vencimentos com baixa, saldo em contas, andamentos recentes, receitas × despesas em 12 meses)
 7. ✅ Configurações (logo, backup/restauração .zip com validação, cópias automáticas, abrir pasta de dados, recomeçar/apagar)
-8. Empacotamento e release (AppImage + NSIS, CI)
+8. ✅ Empacotamento e release (AppImage + NSIS, testes de fumaça em Arch limpo e Windows, CI, release por tag)
