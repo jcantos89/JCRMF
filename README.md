@@ -3,14 +3,17 @@
 CRM + Financeiro + Tarefas para pequenos escritórios de advocacia (1–20 advogados).
 App desktop **local-first**: todos os dados ficam no seu computador. Sem nuvem, sem login, sem telemetria.
 A única conexão à internet é a consulta às publicações do DJEN (aba Andamentos), que envia só o número da OAB,
-a UF e o período; todo o resto funciona offline.
+a UF e o período; todo o resto funciona offline. Os botões de WhatsApp apenas abrem o WhatsApp (site ou
+aplicativo) com a mensagem pronta; o LawCRM não envia nada.
 
 - **Stack:** Rust + Tauri v2 · Svelte 5 + TypeScript (Vite) · SQLite (`rusqlite`, bundled)
 - **Plataformas:** Linux (AppImage x86_64), Windows (instalador NSIS x86_64). macOS fica para depois.
 
-> Status: **versão 0.2.0** — Andamentos com as publicações do DJEN (CNJ) por OAB/UF e conversão em tarefa
-> com prazo em dias úteis, iniciar com o sistema, e Ferramentas do cliente (procuração com poderes marcados e
-> declaração de hipossuficiência). Antes, na 0.1.1: qualificação de clientes e advogados, processos
+> Status: **versão 0.2.1** — contrato de honorários completo com IBS/CBS, contribuição previdenciária e juros
+> do parcelamento, cobrança e parabéns pelo WhatsApp, aniversariantes, administrador da PJ nas peças,
+> municípios por UF, e cadastro de processo e cliente direto dos Andamentos e da tarefa. Na 0.2.0: Andamentos
+> com as publicações do DJEN (CNJ), iniciar com o sistema, procuração e declaração de hipossuficiência.
+> Na 0.1.1: qualificação de clientes e advogados, processos
 > extrajudiciais, lembretes e bandeja, contratos parcelados com aviso de cobrança, NFS-e e exportação para o
 > contador.
 > Novidades em [CHANGELOG.md](CHANGELOG.md); veja também o [Roadmap](#roadmap).
@@ -117,6 +120,9 @@ O arquivo é o mesmo formato do backup e contém dados pessoais: transporte-o co
   Gênero (inscrito/inscrita, portador/portadora, domiciliado/domiciliada, brasileiro/brasileira, casado/casada)
   segue o campo Sexo; sem ele, sai "inscrito(a)". Dados que faltam são omitidos e o app avisa quais são.
   Pessoa jurídica sai como "pessoa jurídica de direito privado, inscrita no CNPJ sob o n.º …, com sede na …".
+  Com o **administrador** (quem assina pela empresa) preenchido, acrescenta ", neste ato representada por seu
+  sócio-administrador, …" com a qualificação completa da pessoa física; a procuração, a declaração e o contrato
+  saem assinados por ele ("p.p.").
   As **observações internas** nunca entram na qualificação.
 - **Advogados** (Configurações → Advogados; todos os campos obrigatórios): nome completo, OAB/UF, sexo, estado civil,
   endereço do escritório e e-mail. **Copiar qualificação** (também na ficha do processo, no responsável):
@@ -167,15 +173,32 @@ Se faltar algo no cadastro, como cidade, RG ou estado civil, o texto sai assim m
 
 ## Contratos, cobrança e exportação para o contador
 
-- **Financeiro → Contratos → Novo contrato**: cliente, processo (opcional), descrição e **valor total**.
+- **Financeiro → Contratos → Novo contrato**: cliente, processo (opcional), descrição e **honorários**.
+  - **Tributos**: as caixas de **IBS/CBS (7,35%)** e **contribuição previdenciária (11%)** calculam cada valor
+    sobre os honorários e o somam ao preço final ao cliente (desmarque o que não se aplica).
+  - **Juros do parcelamento**: sem juros ou com **juros simples de 1% ao mês** pelo número de parcelas — por
+    exemplo, R$ 12.000,00 em 12× com juros = 12 parcelas de R$ 1.120,00.
   - **À vista**: um recebimento na data informada, marcado como recebido ou a receber.
-  - **Parcelado**: informe o número de parcelas (2 a 120). O total é dividido em partes iguais (os centavos que
+  - **Parcelado**: informe o número de parcelas (2 a 120). O preço final é dividido em partes iguais (os centavos que
     sobram vão para a última) e **cada parcela exige a data de vencimento** — as datas vêm sugeridas mês a mês e
     podem ser alteradas uma a uma. Marque se a 1ª parcela já foi paga; as demais entram como **recebíveis
     futuros** (Previsto) na data de cada vencimento.
   - A baixa é sempre **manual** (botão Receber no contrato ou nos lançamentos). Cada parcela é um lançamento
     comum: dá para ajustar valor, data, conta e NFS-e de uma só. O contrato mostra total, recebido, a receber e
     em atraso. Só é possível excluir um contrato sem parcelas recebidas.
+- **Contrato completo**: ao registrar (ou pelo botão **Gerar contrato completo** no contrato), o texto
+  integral do contrato de honorários vai para a área de transferência, pronto para colar no editor de texto:
+  qualificação do cliente (PJ com o administrador que assina) e do advogado contratado, objeto e processo,
+  obrigações das partes, honorários e tributos, sucumbência, forma de pagamento com as parcelas, mora (multa,
+  juros pro rata die e correção pelo IPCA/INPC/IGP-M — 10%, 1% a.m. e IPCA por padrão, editáveis), vencimento
+  antecipado, título executivo (art. 24 do EAOAB e art. 784, III, do CPC), despesas, rescisão, LGPD, foro,
+  assinaturas e testemunhas. Revise antes de assinar; o app avisa o que faltou no cadastro.
+- **Cobrança pelo WhatsApp**: recebimentos em atraso têm o botão de cobrança (Dashboard, ficha do cliente e
+  Financeiro, onde a situação **Em atraso** filtra só os vencidos). Abre o WhatsApp no telefone do cliente com a
+  mensagem pronta (valor, vencimento e dias de atraso); o envio é sempre seu.
+- **Aniversários**: com a data de nascimento do cliente, o Dashboard mostra os aniversariantes dos próximos 7
+  dias, uma notificação aparece no dia (a partir das 9h, uma vez por ano) e o botão de parabéns abre o
+  WhatsApp com a mensagem.
 - **Aviso de cobrança**: na véspera do vencimento de qualquer receita ainda prevista, a partir das 9h, aparece uma
   notificação do sistema “Cobrar cliente: …”; clicar abre o lançamento. Se o app estava fechado na véspera, o
   aviso sai no dia do vencimento. Cada recebível avisa uma vez; mudar a data rearma o aviso.
@@ -281,12 +304,12 @@ O instalador sai em `src-tauri\target\release\bundle\nsis\`.
 Para lançar a versão 0.2.0:
 
 ```bash
-make version V=0.2.0   # atualiza package.json, Cargo.toml, Cargo.lock e tauri.conf.json
+make version V=0.2.1   # atualiza package.json, Cargo.toml, Cargo.lock e tauri.conf.json
 ```
 
-Escreva a seção `## [0.2.0]` no `CHANGELOG.md` (confira com `scripts/release-notes.sh 0.2.0`) e então:
+Escreva a seção `## [0.2.1]` no `CHANGELOG.md` (confira com `scripts/release-notes.sh 0.2.1`) e então:
 ```bash
-git commit -am "Versão 0.2.0" && git tag v0.2.0 && git push && git push origin v0.2.0
+git commit -am "Versão 0.2.1" && git tag v0.2.1 && git push && git push origin v0.2.1
 ```
 
 ### Comandos úteis
@@ -377,3 +400,12 @@ ser renomeada nem excluída; renomear outras categorias atualiza os lançamentos
 13. ✅ Andamentos: publicações do DJEN por OAB/UF, guardadas localmente, transformar em tarefa com prazo em dias úteis
 14. ✅ Iniciar com o sistema e Ferramentas do cliente (procuração com poderes marcados, declaração de hipossuficiência)
 15. ✅ Versão 0.2.0 — **v0.2.0**
+16. ✅ Cadastros: aniversário, administrador da PJ nas peças, municípios por UF, cobrança e parabéns pelo WhatsApp, painel Voltar
+17. ✅ Contrato completo com tributos e juros; processo e cliente a partir dos Andamentos e da tarefa
+18. ✅ Versão 0.2.1 — **v0.2.1**
+
+## Créditos de dados
+
+- Lista de municípios por UF: códigos e nomes do **IBGE**, a partir do conjunto público
+  [kelvins/municipios-brasileiros](https://github.com/kelvins/municipios-brasileiros) (licença MIT), embutida no
+  app (`src/lib/municipios.json`) — sem consulta à internet.

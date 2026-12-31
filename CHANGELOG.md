@@ -3,6 +3,42 @@
 Formato: uma seção por versão, da mais nova para a mais antiga. O texto da seção vira a descrição
 do rascunho de release no GitHub (veja `.github/workflows/release.yml`).
 
+## [0.2.1] — 2026-12-31
+
+Atualização sem perda de dados: ao abrir, o LawCRM guarda uma cópia do banco antigo
+(`antes-de-atualizar-….zip`, na pasta de backups) e só então converte para o novo formato.
+
+### Contratos
+- **Tributos somados aos honorários**: ao informar os honorários aparecem as caixas de **IBS/CBS (7,35%)** e
+  **contribuição previdenciária (11%)**, que podem ser desmarcadas, e o preço final ao cliente.
+- **Parcelado sem juros ou com juros de 1% ao mês** (juros simples pelo número de parcelas), com o valor
+  de cada parcela antes de registrar.
+- **Contrato de honorários completo**, pronto para colar no editor de texto: qualificação das partes
+  (PJ com o administrador), objeto e processo, obrigações, honorários e tributos, sucumbência, forma de
+  pagamento com as parcelas, mora (multa, juros pro rata die e correção — editáveis), vencimento
+  antecipado, título executivo, despesas, rescisão, LGPD, foro, assinaturas e testemunhas.
+  Avisa o que faltou no cadastro.
+
+### Cobrança e aniversários pelo WhatsApp
+- Botão de **cobrança pelo WhatsApp** nos recebimentos em atraso (Dashboard, ficha do cliente e
+  Financeiro): abre o WhatsApp no contato com a mensagem pronta. Nada é enviado sem você.
+- **Data de nascimento** do cliente, card **Aniversariantes** (7 dias) no Dashboard, notificação no dia e
+  mensagem de parabéns pelo WhatsApp.
+- Filtro **Em atraso** na situação dos lançamentos.
+
+### Cadastros
+- **Pessoa jurídica com administrador** (quem assina pela empresa): qualificação completa incluída na
+  procuração, na declaração de hipossuficiência e no contrato.
+- Ao escolher o **Estado, a lista de municípios** (IBGE) aparece para escolher a cidade.
+- **Andamentos → Cadastrar processo**: a publicação de processo ainda não cadastrado vira processo, com o
+  cliente existente ou criado na hora (partes da publicação sugeridas).
+- **Nova tarefa**: criar o processo e o cliente sem sair do formulário.
+
+### Interface
+- Painéis laterais com **‹ Voltar** à esquerda e o título à direita (evita fechar o programa sem querer).
+- Corrigido o destaque azul do menu lateral que invadia a área de trabalho.
+- Os painéis abrem com o cursor no primeiro campo.
+
 ## [0.2.0] — 2026-12-21
 
 Atualização sem perda de dados: ao abrir, o LawCRM guarda uma cópia do banco antigo
