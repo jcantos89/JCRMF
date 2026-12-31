@@ -9,6 +9,7 @@ pub mod finance;
 pub mod finance_export;
 pub mod lawyers;
 pub mod maintenance;
+pub mod messages;
 pub mod migrations;
 pub mod pecas;
 pub mod publications;

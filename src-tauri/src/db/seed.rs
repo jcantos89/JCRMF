@@ -306,7 +306,37 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
                 q.map(|q| q.4),
             ],
         )?;
-        client_ids.push(tx.last_insert_rowid());
+        let id = tx.last_insert_rowid();
+        if *kind == "PF" {
+            // aniversários espalhados: o 1º faz hoje, o 2º em 3 dias (aparecem no painel)
+            let shift = [0i64, 3, 40, 95, 150, 210, 260, 320][i % 8];
+            let age = 28 + (i as i32 * 7) % 40;
+            let next = today + Duration::days(shift);
+            let birth = next
+                .with_year(next.year() - age)
+                .or_else(|| (next - Duration::days(1)).with_year(next.year() - age));
+            tx.execute(
+                "UPDATE clients SET birth_date = ?1 WHERE id = ?2",
+                params![birth.map(|b| b.format("%Y-%m-%d").to_string()), id],
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE clients SET rep_name = ?1, rep_role = ?2, rep_sex = ?3, rep_nationality = 'brasileiro',
+                        rep_marital_status = 'casado', rep_profession = 'empresário', rep_cpf = ?4,
+                        rep_rg = ?5, rep_rg_issuer = 'SSP/DF', rep_address = ?6
+                 WHERE id = ?7",
+                params![
+                    if i % 2 == 0 { "Marcos Tavares Lima" } else { "Renata Siqueira Prado" },
+                    if i % 2 == 0 { "sócio-administrador" } else { "sócia-administradora" },
+                    if i % 2 == 0 { "M" } else { "F" },
+                    documents::cpf_from_base(&format!("{:09}", 731_204_560 + i * 13)),
+                    format!("{}.456.789-0", 20 + i),
+                    format!("Rua Exemplo, {}, {city}/{uf}, CEP {}-{}", 500 + i * 11, &cep[..5], &cep[5..]),
+                    id
+                ],
+            )?;
+        }
+        client_ids.push(id);
     }
     rep.clients = client_ids.len();
 

@@ -19,6 +19,28 @@
 
   let { id }: { id: number } = $props();
 
+  const today = todayISO();
+  function age(birth: string): number {
+    const [y, m, d] = birth.split("-").map(Number);
+    const [ty, tm, td] = today.split("-").map(Number);
+    return ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
+  }
+  const isBirthday = (birth: string) => birth.slice(5) === today.slice(5);
+  async function charge(txId: number) {
+    try {
+      await api.whatsapp.charge(txId);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
+  async function sendBirthday(clientId: number) {
+    try {
+      await api.whatsapp.birthday(clientId);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
+
   let data = $state<ClientDetail | null>(null);
   let taskList = $state<Task[]>([]);
   let taskEditOpen = $state(false);
@@ -206,7 +228,6 @@
     document.getElementById(`tab-${tab}`)?.focus();
   }
 
-  const today = todayISO();
   const dueClass = (due: string | null, status: string) =>
     status === "Concluída" || !due ? "" : due < today ? "overdue" : due === today ? "today" : "";
 </script>
@@ -271,6 +292,24 @@
               {#if c.cep}<span class="muted"> · CEP {maskCEP(c.cep)}</span>{/if}
             {:else}—{/if}
           </dd>
+          {#if c.kind === "PF" && c.birth_date}
+            <dt>Nascimento</dt>
+            <dd>
+              {formatDate(c.birth_date)} <span class="muted">· {age(c.birth_date)} anos</span>
+              {#if isBirthday(c.birth_date)}
+                <span class="bday"><Icon name="cake" size={14} /> Aniversário hoje</span>
+                <button class="ghost small wa" onclick={() => sendBirthday(c.id)}><Icon name="chat" size={14} /> Parabéns no WhatsApp</button>
+              {/if}
+            </dd>
+          {/if}
+          {#if c.kind === "PJ"}
+            <dt>Administrador</dt>
+            <dd>
+              {#if c.rep_name}
+                {c.rep_name}<span class="muted">{c.rep_role ? ` · ${c.rep_role}` : ""}{c.rep_cpf ? ` · CPF ${formatDoc(c.rep_cpf)}` : ""}</span>
+              {:else}<span class="muted">Não informado — necessário para procuração e declaração.</span>{/if}
+            </dd>
+          {/if}
           {#if c.kind === "PF"}
             <dt>Qualificação</dt>
             <dd>
@@ -362,7 +401,15 @@
                   <div>{x.description ?? x.category}</div>
                   <div class="sub muted">{x.category}</div>
                 </button>
-                <Badge label={x.status} />
+                {#if x.direction === "in" && x.status === "Previsto" && x.date < today}
+                  <button class="ghost small wa" onclick={() => charge(x.id)}
+                    title="Abrir o WhatsApp do cliente com a mensagem de cobrança pronta">
+                    <Icon name="chat" size={14} /> Cobrar
+                  </button>
+                  <Badge label="Em atraso" tone="red" />
+                {:else}
+                  <Badge label={x.status} />
+                {/if}
                 <strong class={["amount", x.direction === "in" ? "pos" : "neg"]}>
                   {x.direction === "in" ? "+" : "−"} {formatBRL(x.amount_cents)}
                 </strong>
@@ -446,6 +493,8 @@
   .case-link { color: inherit; text-decoration: none; }
   .case-link:hover .mono { color: var(--accent); }
   @media (max-width: 1050px) { .top { grid-template-columns: 1fr; } }
+  .wa { display: inline-flex; align-items: center; gap: 0.3rem; color: #128c7e; font-weight: 600; }
+  .bday { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--accent); font-weight: 600; margin: 0 0.4rem; }
   .txlink { border: none; background: none; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; display: block; }
   .txlink:hover { background: none; color: var(--accent); }
 </style>

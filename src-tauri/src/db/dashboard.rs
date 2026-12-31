@@ -63,6 +63,8 @@ pub struct Overview {
     pub due: Vec<Transaction>,
     pub recent_events: Vec<RecentEvent>,
     pub monthly: Vec<MonthPoint>,
+    /// Aniversariantes de hoje e dos próximos 7 dias.
+    pub birthdays: Vec<super::messages::Birthday>,
 }
 
 fn ymd(d: NaiveDate) -> String {
@@ -201,6 +203,7 @@ pub fn overview(conn: &Connection, today: &str) -> AppResult<Overview> {
         due,
         recent_events,
         monthly,
+        birthdays: super::messages::upcoming(conn, t, 7)?,
     })
 }
 

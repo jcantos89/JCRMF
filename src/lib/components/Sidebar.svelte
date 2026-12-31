@@ -32,7 +32,11 @@
 
 <style>
   .sidebar {
+    /* largura fixa: sem flex:none a barra encolhia em telas com conteúdo largo (Financeiro)
+       e o destaque do item ativo vazava para a área de trabalho */
     width: var(--sidebar-w);
+    flex: none;
+    overflow: hidden;
     background: var(--surface);
     border-right: 1px solid var(--border);
     display: flex;
@@ -54,13 +58,17 @@
     padding: 0.5rem 0.6rem; border-radius: var(--radius);
     color: var(--text); text-decoration: none; font-weight: 500;
   }
-  a span { flex: 1; }
+  li { min-width: 0; }
+  a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a :global(svg), a kbd, .count { flex: none; }
   .count {
     background: var(--accent); color: var(--accent-fg); border-radius: 999px;
     font-size: 0.72rem; padding: 0 0.42rem; line-height: 1.35rem; min-width: 1.35rem; text-align: center;
   }
-  a kbd { opacity: 0; transition: opacity 0.15s; }
+  /* o atalho só ocupa espaço ao passar o mouse/focar: invisível (opacity 0), ele alargava o item
+     além da barra e o destaque do ativo invadia a área de trabalho */
+  a kbd { display: none; }
   a:hover { background: var(--surface-2); }
-  a:hover kbd, a:focus-visible kbd { opacity: 1; }
+  a:hover kbd, a:focus-visible kbd { display: inline-block; margin-block: -0.25rem; }
   a.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 </style>

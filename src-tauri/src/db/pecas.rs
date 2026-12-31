@@ -81,6 +81,27 @@ pub fn info(conn: &Connection, client_id: i64) -> AppResult<PowersInfo> {
     })
 }
 
+/// "Nome — cargo" do administrador da PJ (assinatura das peças).
+fn signer(c: &clients::Client) -> Option<String> {
+    let name = c
+        .rep_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())?;
+    let role = c
+        .rep_role
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| match c.rep_sex.as_deref() {
+            Some("F") => "administradora".into(),
+            Some("M") => "administrador".into(),
+            _ => "administrador(a)".into(),
+        });
+    Some(format!("{name} — {role}"))
+}
+
 fn grantor_parts(
     conn: &Connection,
     client_id: i64,
@@ -137,6 +158,7 @@ pub fn power_of_attorney(
     }
 
     let (c, client_q, mut missing, place) = grantor_parts(conn, client_id, today)?;
+    let signer = signer(&c);
     let mut grantees = Vec::new();
     for id in &ids {
         let l = lawyers::get(conn, *id)
@@ -153,6 +175,7 @@ pub fn power_of_attorney(
             kind: &c.kind,
             sex: c.sex.as_deref(),
             qualification: &client_q,
+            signer: signer.as_deref(),
         },
         &grantees
             .iter()
@@ -189,12 +212,14 @@ pub fn power_of_attorney(
 
 pub fn hardship(conn: &Connection, client_id: i64, today: NaiveDate) -> AppResult<DocumentText> {
     let (c, q, missing, place) = grantor_parts(conn, client_id, today)?;
+    let signer = signer(&c);
     let text = pecas::hardship_declaration(
         &Grantor {
             name: &c.name,
             kind: &c.kind,
             sex: c.sex.as_deref(),
             qualification: &q,
+            signer: signer.as_deref(),
         },
         &place,
     );

@@ -170,6 +170,7 @@
       <option value={null}>Todas as situações</option>
       <option value="Previsto">Previstos</option>
       <option value="Realizado">Realizados</option>
+      <option value="Atrasado">Em atraso</option>
     </select>
     <select bind:value={fin.category} aria-label="Categoria" class="sel">
       <option value={null}>Todas as categorias</option>
@@ -219,6 +220,12 @@
               <span class={["amount", t.direction === "in" ? "pos" : "neg"]}>{formatBRL(signed(t))}</span>
             </button>
             <span class="act">
+              {#if t.direction === "in" && t.client_id && isOverdue(t, today)}
+                <button class="ghost wa" onclick={() => api.whatsapp.charge(t.id).catch((e) => toast(errorMessage(e), "error"))}
+                  title="Cobrar pelo WhatsApp (mensagem pronta)" aria-label={`Cobrar ${t.client_name} pelo WhatsApp`}>
+                  <Icon name="chat" size={15} />
+                </button>
+              {/if}
               {#if !isSettled(t.status)}
                 <button class="ghost settle" onclick={() => toggleSettled(t)} title="Espaço"
                   aria-label={`Marcar como ${settledStatus(t.direction).toLowerCase()}`}>
@@ -267,11 +274,11 @@
 
   .ledger { padding: 0; overflow: hidden; }
   .cols, .body { display: grid; grid-template-columns: 6.2rem minmax(0, 2.2fr) minmax(0, 1.4fr) 6.5rem 8.5rem; gap: 0.75rem; align-items: center; }
-  .head { display: grid; grid-template-columns: 1fr 6.5rem; font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+  .head { display: grid; grid-template-columns: 1fr 8.5rem; font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); background: var(--surface-2); }
   .cols { padding: 0.55rem 0 0.55rem 1rem; }
   .r { text-align: right; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { display: grid; grid-template-columns: 1fr 6.5rem; align-items: center; border-bottom: 1px solid var(--border); }
+  li { display: grid; grid-template-columns: 1fr 8.5rem; align-items: center; border-bottom: 1px solid var(--border); }
   li:last-child { border-bottom: none; }
   li.overdue { box-shadow: inset 3px 0 0 var(--danger); }
   .body { border: none; border-radius: 0; background: transparent; text-align: left; padding: 0.6rem 0 0.6rem 1rem; width: 100%; font: inherit; color: inherit; }
@@ -288,7 +295,8 @@
   .link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .link .mono { font-size: 0.8rem; font-variant-numeric: tabular-nums; }
   .amount { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
-  .act { display: flex; justify-content: center; }
+  .act { display: flex; justify-content: flex-end; align-items: center; padding-right: 0.5rem; }
+  .wa { padding: 0.25rem 0.4rem; color: #128c7e; }
   .settle { font-size: 0.82rem; padding: 0.25rem 0.55rem; gap: 0.3rem; color: var(--accent); }
   .foot { display: flex; gap: 1.5rem; justify-content: flex-end; align-items: center; padding: 0.7rem 1rem; border-top: 1px solid var(--border); background: var(--surface-2); font-size: 0.9rem; flex-wrap: wrap; }
   .foot .count { margin-right: auto; }

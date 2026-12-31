@@ -62,11 +62,35 @@ export interface Client {
   nationality: string | null;
   profession: string | null;
   marital_status: string | null;
+  /** 'AAAA-MM-DD' (só pessoa física). */
+  birth_date: string | null;
+  /** Administrador que assina pela pessoa jurídica (só PJ). */
+  rep_name: string | null;
+  rep_role: string | null;
+  rep_sex: Sex | null;
+  rep_nationality: string | null;
+  rep_marital_status: string | null;
+  rep_profession: string | null;
+  rep_cpf: string | null;
+  rep_rg: string | null;
+  rep_rg_issuer: string | null;
+  rep_address: string | null;
 }
 
 export type Sex = "M" | "F";
 
 export type ClientInput = Omit<Client, "id" | "created_at" | "archived">;
+
+/** Aniversariante (hoje e próximos dias). */
+export interface Birthday {
+  client_id: number;
+  name: string;
+  phone: string | null;
+  birth_date: string;
+  date: string;
+  age: number;
+  days_left: number;
+}
 
 /** Texto da qualificação (já copiado) e o que faltou no cadastro. */
 export interface Qualification {
@@ -495,6 +519,8 @@ export interface Overview {
   due: Transaction[];
   recent_events: RecentEvent[];
   monthly: MonthPoint[];
+  /** Aniversariantes de hoje e dos próximos 7 dias. */
+  birthdays: Birthday[];
 }
 
 // ---------------------------------------------------------------- manutenção
@@ -613,6 +639,12 @@ export const api = {
   quit: () => call<void>("app_quit"),
   testNotification: () => call<void>("notifications_test"),
   copyText: (text: string) => call<void>("clipboard_write", { text }),
+  /** WhatsApp com a mensagem pronta (o núcleo monta e abre o link). */
+  whatsapp: {
+    charge: (transactionId: number) => call<void>("whatsapp_charge", { transactionId }),
+    birthday: (clientId: number) => call<void>("whatsapp_birthday", { clientId }),
+  },
+  birthdays: (days?: number) => call<Birthday[]>("birthdays_upcoming", { days: days ?? null }),
   settings: {
     get: () => call<Settings>("settings_get"),
     set: (key: string, value: string) => call<void>("settings_set", { key, value }),

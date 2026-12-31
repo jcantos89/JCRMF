@@ -59,8 +59,11 @@
   <div class="scrim" onclick={() => (open = false)} aria-hidden="true"></div>
   <div class={["panel", { wide }]} role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={panel} {onkeydown}>
     <header>
+      <!-- Voltar à esquerda: longe do "fechar" da janela (canto direito no Windows e Linux). -->
+      <button class="ghost close back" title="Voltar (Esc)" onclick={() => (open = false)}>
+        <Icon name="chevron-left" size={18} /><span>Voltar</span>
+      </button>
       <h2>{title}</h2>
-      <button class="ghost close" aria-label="Fechar (Esc)" onclick={() => (open = false)}><Icon name="x" /></button>
     </header>
     <div class="body">{@render children()}</div>
     {#if footer}<footer>{@render footer()}</footer>{/if}
@@ -78,7 +81,9 @@
   }
   .panel.wide { width: min(760px, 94vw); }
   .panel:focus { outline: none; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem 1.25rem 0.85rem 0.75rem; border-bottom: 1px solid var(--border); }
+  header h2 { text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .back { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.35rem 0.6rem 0.35rem 0.35rem; font-weight: 600; flex: none; }
   .body { flex: 1; overflow: auto; padding: 1.25rem; display: grid; gap: 1rem; align-content: start; }
   footer { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0.9rem 1.25rem; border-top: 1px solid var(--border); }
   @keyframes slide { from { transform: translateX(24px); opacity: 0; } }

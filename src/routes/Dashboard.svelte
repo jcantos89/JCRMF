@@ -53,6 +53,30 @@
     }
   }
 
+  async function charge(id: number) {
+    try {
+      await api.whatsapp.charge(id);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
+  async function birthday(clientId: number) {
+    try {
+      await api.whatsapp.birthday(clientId);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
+  function seeLate() {
+    fin.clearFilters();
+    fin.status = "Atrasado";
+    fin.direction = "in";
+    fin.period = { ...fin.period, scope: "tudo" };
+    router.go("financeiro");
+  }
+
   function seeDue() {
     fin.clearFilters();
     fin.status = "Previsto";
@@ -153,6 +177,29 @@
           {/if}
         </section>
 
+        <section class="card panel">
+          <header>
+            <h2><Icon name="cake" size={16} /> Aniversariantes <span class="muted small">hoje e próximos 7 dias</span></h2>
+          </header>
+          {#if data.birthdays.length === 0}
+            <p class="muted none">Nenhum aniversário nos próximos 7 dias. Cadastre a data de nascimento dos clientes para ver aqui.</p>
+          {:else}
+            <ul class="bdays">
+              {#each data.birthdays as b (b.client_id)}
+                <li class={{ now: b.days_left === 0 }}>
+                  <a href={`#/clientes/${b.client_id}`}>
+                    <span class="when">{formatDate(b.date).slice(0, 5)}<small>{b.days_left === 0 ? "hoje" : b.days_left === 1 ? "amanhã" : `em ${b.days_left} dias`}</small></span>
+                    <span class="what"><span>{b.name}</span><small class="muted">{b.age} anos</small></span>
+                  </a>
+                  {#if b.phone}
+                    <button class="ghost wa" onclick={() => birthday(b.client_id)} title="Mandar parabéns pelo WhatsApp"
+                      aria-label={`Mandar parabéns para ${b.name} pelo WhatsApp`}><Icon name="chat" size={15} />{b.days_left === 0 ? " Parabéns" : ""}</button>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
       </div>
 
       <div class="col">
@@ -175,11 +222,20 @@
                     </span>
                     <span class="amt">{formatBRL(signed(t))}</span>
                   </button>
-                  <button class="ghost settle" onclick={() => settle(t)} aria-label={`Marcar como ${settledStatus(t.direction).toLowerCase()}`}
-                    title={`Marcar como ${settledStatus(t.direction).toLowerCase()}`}><Icon name="check" size={15} /></button>
+                  <span class="acts">
+                    {#if t.direction === "in" && t.client_id && isOverdue(t, today)}
+                      <button class="ghost wa" onclick={() => charge(t.id)} aria-label={`Cobrar ${t.client_name} pelo WhatsApp`}
+                        title="Cobrar pelo WhatsApp (mensagem pronta)"><Icon name="chat" size={15} /></button>
+                    {/if}
+                    <button class="ghost settle" onclick={() => settle(t)} aria-label={`Marcar como ${settledStatus(t.direction).toLowerCase()}`}
+                      title={`Marcar como ${settledStatus(t.direction).toLowerCase()}`}><Icon name="check" size={15} /></button>
+                  </span>
                 </li>
               {/each}
             </ul>
+            {#if data.overdue_receivable}
+              <button class="ghost more late-link" onclick={seeLate}>Ver recebimentos em atraso →</button>
+            {/if}
             {#if data.overdue_payable}
               <p class="late foot"><Icon name="alert" size={13} />{formatBRL(data.overdue_payable)} a pagar vencido</p>
             {/if}
@@ -248,6 +304,15 @@
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .amt { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 0.9rem; }
   .settle { padding: 0.3rem 0.45rem; color: var(--accent); margin-right: 0.2rem; }
+  .acts { display: flex; align-items: center; }
+  .wa { padding: 0.3rem 0.45rem; color: #128c7e; display: inline-flex; align-items: center; gap: 0.2rem; font-weight: 600; font-size: 0.82rem; }
+  .late-link { color: var(--danger); margin-top: 0.4rem; }
+  .bdays li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--border); }
+  .bdays li:last-child { border-bottom: none; }
+  .bdays li.now { box-shadow: inset 3px 0 0 var(--accent); }
+  .bdays a { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr); gap: 0.6rem; align-items: center; padding: 0.45rem 0.25rem 0.45rem 0.5rem; color: inherit; text-decoration: none; }
+  .bdays a:hover .what span { color: var(--accent); }
+  .bdays .now .when { color: var(--accent); }
   .foot { margin: 0.5rem 0 0; font-size: 0.82rem; }
   .events li + li { border-top: 1px solid var(--border); }
   .events a { display: grid; gap: 0.05rem; padding: 0.5rem 0.2rem; color: inherit; text-decoration: none; border-radius: 6px; }

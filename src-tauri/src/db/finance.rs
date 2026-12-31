@@ -682,7 +682,7 @@ pub fn ledger(conn: &Connection, f: &TransactionFilter) -> AppResult<Ledger> {
     let status = f
         .status
         .as_deref()
-        .filter(|s| *s == "Previsto" || *s == "Realizado");
+        .filter(|s| matches!(*s, "Previsto" | "Realizado" | "Atrasado"));
     let sql = format!(
         "{TX_SELECT}
          WHERE (?1 IS NULL OR t.date >= ?1)
@@ -690,7 +690,8 @@ pub fn ledger(conn: &Connection, f: &TransactionFilter) -> AppResult<Ledger> {
            AND (?3 IS NULL OR t.account_id = ?3)
            AND (?4 IS NULL OR t.category = ?4)
            AND (?5 IS NULL OR t.direction = ?5)
-           AND (?6 IS NULL OR (?6 = 'Previsto' AND t.status = 'Previsto') OR (?6 = 'Realizado' AND t.status <> 'Previsto'))
+           AND (?6 IS NULL OR (?6 = 'Previsto' AND t.status = 'Previsto') OR (?6 = 'Realizado' AND t.status <> 'Previsto')
+                OR (?6 = 'Atrasado' AND t.status = 'Previsto' AND t.date < date('now', 'localtime')))
            AND (?7 IS NULL OR t.client_id = ?7)
            AND (?8 IS NULL OR t.case_id = ?8)
            AND (t.description LIKE ?9 ESCAPE '\\' OR t.category LIKE ?9 ESCAPE '\\' OR c.name LIKE ?9 ESCAPE '\\')

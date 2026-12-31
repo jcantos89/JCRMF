@@ -8,3 +8,4 @@ pub mod legal;
 pub mod money;
 pub mod pecas;
 pub mod qualification;
+pub mod whatsapp;

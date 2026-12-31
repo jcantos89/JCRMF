@@ -109,6 +109,17 @@ fn signature(name: &str) -> String {
     format!("{line}\n{name}")
 }
 
+/// Assinatura da parte; PJ assina pelo administrador ("p.p. Fulano — administrador").
+fn grantor_signature(g: &Grantor<'_>) -> String {
+    let mut s = signature(g.name);
+    if g.kind == "PJ" {
+        if let Some(r) = g.signer.map(str::trim).filter(|r| !r.is_empty()) {
+            s.push_str(&format!("\np.p. {r}"));
+        }
+    }
+    s
+}
+
 pub struct Grantor<'a> {
     pub name: &'a str,
     /// "PF" | "PJ"
@@ -117,6 +128,8 @@ pub struct Grantor<'a> {
     pub sex: Option<&'a str>,
     /// Qualificação completa, terminada em ponto.
     pub qualification: &'a str,
+    /// Só PJ: "Nome — cargo" de quem assina pela empresa.
+    pub signer: Option<&'a str>,
 }
 
 pub struct Grantee<'a> {
@@ -251,7 +264,7 @@ pub fn power_of_attorney(
     text.push_str(&body);
     text.push_str(&format!(
         "\n\n{place_date}\n\n\n{}",
-        signature(grantor.name)
+        grantor_signature(grantor)
     ));
     text
 }
@@ -275,7 +288,7 @@ pub fn hardship_declaration(grantor: &Grantor<'_>, place_date: &str) -> String {
          civis, administrativas e criminais previstas em lei.\n\n\
          {place_date}\n\n\n{}",
         pick(gs, "o declarante", "a declarante", "o(a) declarante"),
-        signature(grantor.name)
+        grantor_signature(grantor)
     )
 }
 
@@ -291,6 +304,7 @@ mod tests {
         name: "Maria Aparecida Santos",
         kind: "PF",
         sex: Some("F"),
+        signer: None,
         qualification: "Maria Aparecida Santos, brasileira, casada, professora, inscrita no CPF n.º 529.982.247-25.",
     };
     const HELENA: Grantee<'static> = Grantee {
@@ -358,6 +372,7 @@ mod tests {
             kind: "PJ",
             sex: None,
             qualification: "Acme Ltda, pessoa jurídica de direito privado.",
+            signer: Some("José Rocha — sócio-administrador"),
         };
         let t = power_of_attorney(
             &acme,
@@ -373,6 +388,10 @@ mod tests {
         assert!(!t.contains("repartições"));
         assert!(!t.contains("poderes especiais"));
         assert!(!t.contains("Poderes específicos"));
+        assert!(
+            t.ends_with("ACME LTDA\np.p. José Rocha — sócio-administrador"),
+            "{t}"
+        );
 
         let only_extra = power_of_attorney(&MARIA, &[RAFAEL], &keys(&["extra"]), None, "X.");
         assert!(only_extra.contains("OUTORGADO: Rafael"));

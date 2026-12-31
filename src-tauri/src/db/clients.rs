@@ -26,6 +26,18 @@ pub struct Client {
     pub nationality: Option<String>,
     pub profession: Option<String>,
     pub marital_status: Option<String>,
+    /// 'AAAA-MM-DD' (só PF)
+    pub birth_date: Option<String>,
+    pub rep_name: Option<String>,
+    pub rep_role: Option<String>,
+    pub rep_sex: Option<String>,
+    pub rep_nationality: Option<String>,
+    pub rep_marital_status: Option<String>,
+    pub rep_profession: Option<String>,
+    pub rep_cpf: Option<String>,
+    pub rep_rg: Option<String>,
+    pub rep_rg_issuer: Option<String>,
+    pub rep_address: Option<String>,
     pub created_at: String,
     pub archived: bool,
 }
@@ -55,6 +67,29 @@ pub struct ClientInput {
     pub profession: Option<String>,
     #[serde(default)]
     pub marital_status: Option<String>,
+    #[serde(default)]
+    pub birth_date: Option<String>,
+    // Administrador / representante legal (só PJ)
+    #[serde(default)]
+    pub rep_name: Option<String>,
+    #[serde(default)]
+    pub rep_role: Option<String>,
+    #[serde(default)]
+    pub rep_sex: Option<String>,
+    #[serde(default)]
+    pub rep_nationality: Option<String>,
+    #[serde(default)]
+    pub rep_marital_status: Option<String>,
+    #[serde(default)]
+    pub rep_profession: Option<String>,
+    #[serde(default)]
+    pub rep_cpf: Option<String>,
+    #[serde(default)]
+    pub rep_rg: Option<String>,
+    #[serde(default)]
+    pub rep_rg_issuer: Option<String>,
+    #[serde(default)]
+    pub rep_address: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -234,6 +269,80 @@ pub fn validate(input: ClientInput) -> AppResult<ClientInput> {
         "Nacionalidade",
     )?;
     let profession = limit(clean(input.profession).filter(|_| pf), 80, "Profissão")?;
+    let birth_date = clean(input.birth_date).filter(|_| pf);
+    if let Some(b) = &birth_date {
+        let today = chrono::Local::now().date_naive();
+        match crate::domain::legal::parse_iso_date(b) {
+            Some(d) if d <= today && chrono::Datelike::year(&d) >= 1900 => {}
+            _ => return Err(AppError::validation("Data de nascimento inválida.")),
+        }
+    }
+
+    // Administrador que assina pela pessoa jurídica.
+    let pj = kind == "PJ";
+    let rep_name = limit(
+        clean(input.rep_name)
+            .filter(|_| pj)
+            .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")),
+        200,
+        "Nome do administrador",
+    )?;
+    let rep_role = limit(
+        clean(input.rep_role).filter(|_| pj),
+        60,
+        "Cargo do administrador",
+    )?;
+    let rep_sex = clean(input.rep_sex)
+        .map(|s| s.to_uppercase())
+        .filter(|_| pj);
+    if let Some(sx) = &rep_sex {
+        if sx != "M" && sx != "F" {
+            return Err(AppError::validation("Sexo do administrador inválido."));
+        }
+    }
+    let rep_marital_status = clean(input.rep_marital_status).filter(|_| pj);
+    if let Some(m) = &rep_marital_status {
+        if !qualification::is_marital_key(m) {
+            return Err(AppError::validation(
+                "Estado civil do administrador inválido.",
+            ));
+        }
+    }
+    let rep_cpf = digits(input.rep_cpf).filter(|_| pj);
+    if let Some(c) = &rep_cpf {
+        if !documents::is_valid_for_kind("PF", c) {
+            return Err(AppError::validation("CPF do administrador inválido."));
+        }
+    }
+    let rep_nationality = limit(
+        clean(input.rep_nationality)
+            .filter(|_| pj)
+            .map(|s| s.to_lowercase()),
+        40,
+        "Nacionalidade do administrador",
+    )?;
+    let rep_profession = limit(
+        clean(input.rep_profession).filter(|_| pj),
+        80,
+        "Profissão do administrador",
+    )?;
+    let rep_rg = limit(
+        clean(input.rep_rg).filter(|_| pj),
+        30,
+        "RG do administrador",
+    )?;
+    let rep_rg_issuer = limit(
+        clean(input.rep_rg_issuer)
+            .filter(|_| pj)
+            .map(|s| s.to_uppercase()),
+        20,
+        "Órgão emissor do RG do administrador",
+    )?;
+    let rep_address = limit(
+        clean(input.rep_address).filter(|_| pj),
+        300,
+        "Endereço do administrador",
+    )?;
 
     Ok(ClientInput {
         kind,
@@ -252,6 +361,17 @@ pub fn validate(input: ClientInput) -> AppResult<ClientInput> {
         nationality,
         profession,
         marital_status,
+        birth_date,
+        rep_name,
+        rep_role,
+        rep_sex,
+        rep_nationality,
+        rep_marital_status,
+        rep_profession,
+        rep_cpf,
+        rep_rg,
+        rep_rg_issuer,
+        rep_address,
     })
 }
 
@@ -291,7 +411,9 @@ fn ensure_unique_doc(
 // ---------------------------------------------------------------- CRUD
 
 const CLIENT_COLS: &str = "id, kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes, created_at, archived,
-     sex, rg, rg_issuer, nationality, profession, marital_status";
+     sex, rg, rg_issuer, nationality, profession, marital_status, birth_date,
+     rep_name, rep_role, rep_sex, rep_nationality, rep_marital_status, rep_profession, rep_cpf, rep_rg,
+     rep_rg_issuer, rep_address";
 
 fn map_client(r: &Row<'_>) -> rusqlite::Result<Client> {
     Ok(Client {
@@ -314,6 +436,17 @@ fn map_client(r: &Row<'_>) -> rusqlite::Result<Client> {
         nationality: r.get(16)?,
         profession: r.get(17)?,
         marital_status: r.get(18)?,
+        birth_date: r.get(19)?,
+        rep_name: r.get(20)?,
+        rep_role: r.get(21)?,
+        rep_sex: r.get(22)?,
+        rep_nationality: r.get(23)?,
+        rep_marital_status: r.get(24)?,
+        rep_profession: r.get(25)?,
+        rep_cpf: r.get(26)?,
+        rep_rg: r.get(27)?,
+        rep_rg_issuer: r.get(28)?,
+        rep_address: r.get(29)?,
     })
 }
 
@@ -330,37 +463,10 @@ pub fn create(conn: &Connection, input: ClientInput) -> AppResult<Client> {
     ensure_unique_doc(conn, &c.cpf_cnpj, None)?;
     conn.execute(
         "INSERT INTO clients (kind, name, cpf_cnpj, email, phone, address, cep, city, state, notes,
-                              sex, rg, rg_issuer, nationality, profession, marital_status)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-        params![
-            c.kind,
-            c.name,
-            c.cpf_cnpj,
-            c.email,
-            c.phone,
-            c.address,
-            c.cep,
-            c.city,
-            c.state,
-            c.notes,
-            c.sex,
-            c.rg,
-            c.rg_issuer,
-            c.nationality,
-            c.profession,
-            c.marital_status
-        ],
-    )?;
-    get(conn, conn.last_insert_rowid())
-}
-
-pub fn update(conn: &Connection, id: i64, input: ClientInput) -> AppResult<Client> {
-    let c = validate(input)?;
-    ensure_unique_doc(conn, &c.cpf_cnpj, Some(id))?;
-    let n = conn.execute(
-        "UPDATE clients SET kind=?1, name=?2, cpf_cnpj=?3, email=?4, phone=?5, address=?6, cep=?7,
-                city=?8, state=?9, notes=?10, sex=?11, rg=?12, rg_issuer=?13, nationality=?14,
-                profession=?15, marital_status=?16 WHERE id=?17",
+                              sex, rg, rg_issuer, nationality, profession, marital_status, birth_date,
+                              rep_name, rep_role, rep_sex, rep_nationality, rep_marital_status, rep_profession, rep_cpf, rep_rg, rep_rg_issuer, rep_address)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
         params![
             c.kind,
             c.name,
@@ -378,6 +484,58 @@ pub fn update(conn: &Connection, id: i64, input: ClientInput) -> AppResult<Clien
             c.nationality,
             c.profession,
             c.marital_status,
+            c.birth_date,
+            c.rep_name,
+            c.rep_role,
+            c.rep_sex,
+            c.rep_nationality,
+            c.rep_marital_status,
+            c.rep_profession,
+            c.rep_cpf,
+            c.rep_rg,
+            c.rep_rg_issuer,
+            c.rep_address
+        ],
+    )?;
+    get(conn, conn.last_insert_rowid())
+}
+
+pub fn update(conn: &Connection, id: i64, input: ClientInput) -> AppResult<Client> {
+    let c = validate(input)?;
+    ensure_unique_doc(conn, &c.cpf_cnpj, Some(id))?;
+    let n = conn.execute(
+        "UPDATE clients SET kind=?1, name=?2, cpf_cnpj=?3, email=?4, phone=?5, address=?6, cep=?7,
+                city=?8, state=?9, notes=?10, sex=?11, rg=?12, rg_issuer=?13, nationality=?14,
+                profession=?15, marital_status=?16, birth_date=?17,
+                rep_name=?18, rep_role=?19, rep_sex=?20, rep_nationality=?21, rep_marital_status=?22, rep_profession=?23, rep_cpf=?24, rep_rg=?25, rep_rg_issuer=?26, rep_address=?27 WHERE id=?28",
+        params![
+            c.kind,
+            c.name,
+            c.cpf_cnpj,
+            c.email,
+            c.phone,
+            c.address,
+            c.cep,
+            c.city,
+            c.state,
+            c.notes,
+            c.sex,
+            c.rg,
+            c.rg_issuer,
+            c.nationality,
+            c.profession,
+            c.marital_status,
+            c.birth_date,
+            c.rep_name,
+            c.rep_role,
+            c.rep_sex,
+            c.rep_nationality,
+            c.rep_marital_status,
+            c.rep_profession,
+            c.rep_cpf,
+            c.rep_rg,
+            c.rep_rg_issuer,
+            c.rep_address,
             id
         ],
     )?;
@@ -408,8 +566,35 @@ pub fn qualification(conn: &Connection, id: i64) -> AppResult<Qualification> {
         ),
         email: c.email.as_deref(),
         phone: c.phone.as_deref(),
+        representative: representative(&c).map(Box::new),
+        rep_role: c.rep_role.as_deref(),
     };
     Ok(qualification::client(&party))
+}
+
+/// Administrador da PJ como parte (pessoa física) para a qualificação.
+fn representative(c: &Client) -> Option<Party<'_>> {
+    if c.kind != "PJ" {
+        return None;
+    }
+    let name = c
+        .rep_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())?;
+    Some(Party {
+        kind: "PF",
+        name,
+        sex: c.rep_sex.as_deref(),
+        nationality: c.rep_nationality.as_deref(),
+        marital_status: c.rep_marital_status.as_deref(),
+        profession: c.rep_profession.as_deref(),
+        document: c.rep_cpf.as_deref(),
+        rg: c.rep_rg.as_deref(),
+        rg_issuer: c.rep_rg_issuer.as_deref(),
+        address: c.rep_address.clone(),
+        ..Default::default()
+    })
 }
 
 pub fn set_archived(conn: &Connection, id: i64, archived: bool) -> AppResult<Client> {

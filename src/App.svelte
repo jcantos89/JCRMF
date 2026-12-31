@@ -59,6 +59,11 @@
         toast(`${n} publicaç${n > 1 ? "ões novas" : "ão nova"} no DJEN — veja em Andamentos (Alt+6).`, "info", 10000);
       }
     });
+    // Aniversário (às 9h): aviso dentro do app; o clique na notificação abre o cadastro.
+    listen<{ name: string; age: number }>("birthday", (e) => {
+      toast(`Hoje é aniversário de ${e.payload.name} (${e.payload.age} anos) — mande os parabéns pelo WhatsApp no Dashboard.`, "info", 12000);
+    });
+    listen<number>("open-client", (e) => router.go("clientes", e.payload));
     listen<number>("open-transaction", async (e) => {
       try {
         openTx = await api.finance.get(e.payload);

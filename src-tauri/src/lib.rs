@@ -141,6 +141,12 @@ pub fn run() {
                     if a.action_id() == "tap" {
                         tray::show_main(&h);
                         match a.notification().map(|n| n.id()) {
+                            Some(id) if id >= reminders::BIRTHDAY_ID_BASE => {
+                                let _ = h.emit(
+                                    "open-client",
+                                    i64::from(id - reminders::BIRTHDAY_ID_BASE),
+                                );
+                            }
                             Some(id) if id > 0 => {
                                 let _ = h.emit("open-task", id);
                             }
@@ -170,6 +176,9 @@ pub fn run() {
             commands::app::app_quit,
             commands::app::clipboard_write,
             commands::app::notifications_test,
+            commands::messages::whatsapp_charge,
+            commands::messages::whatsapp_birthday,
+            commands::messages::birthdays_upcoming,
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::settings::autostart_get,

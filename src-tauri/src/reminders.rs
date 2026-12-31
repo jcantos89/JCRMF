@@ -25,6 +25,9 @@ pub const TICK: Duration = Duration::from_secs(20);
 pub const STALE_AFTER_HOURS: i64 = 24;
 /// Hora do dia a partir da qual os avisos de cobrança aparecem.
 pub const COLLECTION_HOUR: u32 = 9;
+
+/// Notificações de aniversário usam ids a partir daqui (o clique abre o cliente).
+pub const BIRTHDAY_ID_BASE: i32 = 1_500_000_000;
 const STAMP: &str = "%Y-%m-%dT%H:%M:%S";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -282,6 +285,31 @@ pub fn show_collection<R: Runtime>(app: &AppHandle<R>, m: &CollectionMessage) {
     let _ = app.emit("collection", m);
 }
 
+/// Aviso de aniversário (às 9h do dia, uma vez por ano).
+pub fn show_birthday<R: Runtime>(app: &AppHandle<R>, b: &crate::db::messages::Birthday) {
+    let id = i32::try_from(b.client_id)
+        .ok()
+        .and_then(|i| i.checked_add(BIRTHDAY_ID_BASE))
+        .unwrap_or(0);
+    let title = format!("Aniversário: {}", b.name);
+    let body = format!(
+        "Hoje {} completa {} anos. Clique para abrir o cadastro e enviar os parabéns pelo WhatsApp.",
+        crate::domain::whatsapp::first_name(&b.name),
+        b.age
+    );
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .id(id)
+        .title(&title)
+        .body(&body)
+        .show()
+    {
+        tracing::warn!(client = b.client_id, error = %e, "falha ao mostrar notificação");
+    }
+    let _ = app.emit("birthday", b);
+}
+
 fn tick<R: Runtime>(app: &AppHandle<R>) {
     let now = chrono::Local::now().naive_local();
     let due = {
@@ -301,9 +329,21 @@ fn tick<R: Runtime>(app: &AppHandle<R>) {
             tracing::warn!(error = ?e, "cobranças: falha na consulta");
             Vec::new()
         });
-        (due, collections)
+        let birthdays = if now.hour() >= COLLECTION_HOUR {
+            crate::db::messages::take_today(&conn, now.date()).unwrap_or_else(|e| {
+                tracing::warn!(error = ?e, "aniversários: falha na consulta");
+                Vec::new()
+            })
+        } else {
+            Vec::new()
+        };
+        (due, collections, birthdays)
     };
-    let (due, collections) = due;
+    let (due, collections, birthdays) = due;
+    for b in &birthdays {
+        tracing::info!(client = b.client_id, "aviso de aniversário mostrado");
+        show_birthday(app, b);
+    }
     for r in &due {
         tracing::info!(task = r.task_id, "lembrete mostrado");
         show(app, &message(r, now));

@@ -158,13 +158,17 @@ pub struct Party<'a> {
     pub address: Option<String>,
     pub email: Option<&'a str>,
     pub phone: Option<&'a str>,
+    /// Só PJ: administrador / representante legal que assina pela empresa (pessoa física).
+    pub representative: Option<Box<Party<'a>>>,
+    /// Só PJ: cargo do representante ("sócio-administrador"); vazio = "administrador(a)".
+    pub rep_role: Option<&'a str>,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Qualification {
     pub text: String,
     /// Campos que faltaram (em pt-BR, para o aviso).
-    pub missing: Vec<&'static str>,
+    pub missing: Vec<String>,
 }
 
 fn present(v: Option<&str>) -> Option<&str> {
@@ -176,8 +180,7 @@ fn present(v: Option<&str>) -> Option<&str> {
 /// residente e domiciliado na {endereço}, endereço eletrônico {e-mail}, telefone {telefone}."
 pub fn client(p: &Party<'_>) -> Qualification {
     let mut out: Vec<String> = vec![p.name.trim().to_string()];
-    let mut missing = Vec::new();
-    let sex = p.sex.filter(|s| *s == "M" || *s == "F");
+    let mut missing: Vec<String> = Vec::new();
 
     if p.kind == "PJ" {
         out.push("pessoa jurídica de direito privado".into());
@@ -186,71 +189,105 @@ pub fn client(p: &Party<'_>) -> Qualification {
                 "inscrita no CNPJ sob o n.º {}",
                 documents::format(d)
             )),
-            None => missing.push("CNPJ"),
+            None => missing.push("CNPJ".into()),
         }
         match p.address.as_deref() {
             Some(a) => out.push(format!("com sede {} {a}", locative(a))),
-            None => missing.push("endereço"),
+            None => missing.push("endereço".into()),
         }
     } else {
-        if sex.is_none() {
-            missing.push("sexo");
-        }
-        match present(p.nationality) {
-            Some(n) => out.push(nationality(n, sex)),
-            None => missing.push("nacionalidade"),
-        }
-        match present(p.marital_status).and_then(|k| marital_label(k, sex)) {
-            Some(m) => out.push(m),
-            None => missing.push("estado civil"),
-        }
-        match present(p.profession) {
-            Some(pr) => out.push(pr.to_string()),
-            None => missing.push("profissão"),
-        }
-        match present(p.document) {
-            Some(d) => out.push(format!(
-                "{} no CPF n.º {}",
-                g(sex, "inscrito", "inscrita"),
-                documents::format(d)
-            )),
-            None => missing.push("CPF"),
-        }
-        match present(p.rg) {
-            Some(rg) => {
-                let issuer = present(p.rg_issuer)
-                    .map(|i| format!(" {}", i.to_uppercase()))
-                    .unwrap_or_default();
-                if issuer.is_empty() {
-                    missing.push("órgão emissor do RG");
-                }
-                out.push(format!(
-                    "{} do RG n.º {rg}{issuer}",
-                    g(sex, "portador", "portadora")
-                ));
-            }
-            None => missing.push("RG"),
-        }
-        match p.address.as_deref() {
-            Some(a) => out.push(format!(
-                "residente e {} {} {a}",
-                g(sex, "domiciliado", "domiciliada"),
-                locative(a)
-            )),
-            None => missing.push("endereço"),
-        }
+        person_parts(p, &mut out, &mut missing);
     }
     match present(p.email) {
         Some(e) => out.push(format!("endereço eletrônico {e}")),
-        None => missing.push("e-mail"),
+        None => missing.push("e-mail".into()),
     }
     match present(p.phone) {
         Some(t) => out.push(format!("telefone {}", format_phone(t))),
-        None => missing.push("telefone"),
+        None => missing.push("telefone".into()),
+    }
+    if p.kind == "PJ" {
+        match p.representative.as_deref() {
+            Some(r) => {
+                let rs = r.sex.filter(|s| *s == "M" || *s == "F");
+                let role = present(p.rep_role)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| g(rs, "administrador", "administradora"));
+                let mut rep: Vec<String> = vec![r.name.trim().to_string()];
+                let mut rep_missing = Vec::new();
+                person_parts(r, &mut rep, &mut rep_missing);
+                out.push(format!(
+                    "neste ato representada por {} {role}, {}",
+                    match rs {
+                        Some("F") => "sua",
+                        Some(_) => "seu",
+                        None => "seu(sua)",
+                    },
+                    rep.join(", ")
+                ));
+                missing.extend(
+                    rep_missing
+                        .into_iter()
+                        .map(|m| format!("{m} do administrador")),
+                );
+            }
+            None => missing.push("administrador (quem assina pela empresa)".into()),
+        }
     }
     Qualification {
         text: format!("{}.", out.join(", ")),
         missing,
+    }
+}
+
+/// Dados de pessoa física (nacionalidade … endereço), sem nome, e-mail e telefone.
+fn person_parts(p: &Party<'_>, out: &mut Vec<String>, missing: &mut Vec<String>) {
+    let sex = p.sex.filter(|s| *s == "M" || *s == "F");
+    if sex.is_none() {
+        missing.push("sexo".into());
+    }
+    match present(p.nationality) {
+        Some(n) => out.push(nationality(n, sex)),
+        None => missing.push("nacionalidade".into()),
+    }
+    match present(p.marital_status).and_then(|k| marital_label(k, sex)) {
+        Some(m) => out.push(m),
+        None => missing.push("estado civil".into()),
+    }
+    match present(p.profession) {
+        Some(pr) => out.push(pr.to_string()),
+        None => missing.push("profissão".into()),
+    }
+    match present(p.document) {
+        Some(d) => out.push(format!(
+            "{} no CPF n.º {}",
+            g(sex, "inscrito", "inscrita"),
+            documents::format(d)
+        )),
+        None => missing.push("CPF".into()),
+    }
+    match present(p.rg) {
+        Some(rg) => {
+            let issuer = present(p.rg_issuer)
+                .map(|i| format!(" {}", i.to_uppercase()))
+                .unwrap_or_default();
+            if issuer.is_empty() {
+                missing.push("órgão emissor do RG".into());
+            }
+            out.push(format!(
+                "{} do RG n.º {rg}{issuer}",
+                g(sex, "portador", "portadora")
+            ));
+        }
+        None => missing.push("RG".into()),
+    }
+    match p.address.as_deref() {
+        Some(a) => out.push(format!(
+            "residente e {} {} {a}",
+            g(sex, "domiciliado", "domiciliada"),
+            locative(a)
+        )),
+        None => missing.push("endereço".into()),
     }
 }
 
@@ -272,13 +309,13 @@ pub fn lawyer(l: &LawyerParty<'_>) -> Qualification {
         l.name.trim().to_string(),
         g(sex, "brasileiro", "brasileira"),
     ];
-    let mut missing = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
     if sex.is_none() {
-        missing.push("sexo");
+        missing.push("sexo".into());
     }
     match present(l.marital_status).and_then(|k| marital_label(k, sex)) {
         Some(m) => out.push(m),
-        None => missing.push("estado civil"),
+        None => missing.push("estado civil".into()),
     }
     match (present(l.oab), present(l.oab_uf)) {
         (Some(n), Some(uf)) => out.push(format!(
@@ -286,18 +323,18 @@ pub fn lawyer(l: &LawyerParty<'_>) -> Qualification {
             g(sex, "inscrito", "inscrita"),
             uf.to_uppercase()
         )),
-        _ => missing.push("OAB/UF"),
+        _ => missing.push("OAB/UF".into()),
     }
     match present(l.office_address) {
         Some(a) => {
             let a = a.trim_end_matches([',', '.']);
             out.push(format!("com endereço profissional {} {a}", locative(a)))
         }
-        None => missing.push("endereço do escritório"),
+        None => missing.push("endereço do escritório".into()),
     }
     match present(l.email) {
         Some(e) => out.push(format!("endereço eletrônico {e}, onde recebe intimações")),
-        None => missing.push("e-mail"),
+        None => missing.push("e-mail".into()),
     }
     Qualification {
         text: format!("{}.", out.join(", ")),
@@ -328,7 +365,55 @@ mod tests {
             ),
             email: Some("maria@exemplo.com.br"),
             phone: Some("11987654321"),
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn company_with_administrator() {
+        let mut rep = maria();
+        rep.email = None;
+        rep.phone = None;
+        let acme = Party {
+            kind: "PJ",
+            name: "Acme Comércio Ltda",
+            document: Some("11222333000181"),
+            address: Some("Av. Paulista, 1000, São Paulo/SP".into()),
+            email: Some("contato@acme.com.br"),
+            phone: Some("1133334444"),
+            representative: Some(Box::new(rep)),
+            rep_role: Some("sócia-administradora"),
+            ..Default::default()
+        };
+        let q = client(&acme);
+        assert_eq!(
+            q.text,
+            "Acme Comércio Ltda, pessoa jurídica de direito privado, inscrita no CNPJ sob o n.º 11.222.333/0001-81, \
+             com sede na Av. Paulista, 1000, São Paulo/SP, endereço eletrônico contato@acme.com.br, \
+             telefone (11) 3333-4444, neste ato representada por sua sócia-administradora, Maria Aparecida Santos, \
+             brasileira, casada, professora, inscrita no CPF n.º 529.982.247-25, portadora do RG n.º 12.345.678-9 \
+             SSP/SP, residente e domiciliada na Rua das Flores, 123, Centro, São Paulo/SP, CEP 01234-567."
+        );
+        assert!(q.missing.is_empty(), "{:?}", q.missing);
+
+        let mut bare = Party {
+            representative: None,
+            ..acme.clone()
+        };
+        bare.rep_role = None;
+        let q = client(&bare);
+        assert!(q.missing.iter().any(|m| m.starts_with("administrador")));
+
+        let mut half = maria();
+        half.profession = None;
+        half.sex = Some("M");
+        let q = client(&Party {
+            representative: Some(Box::new(half)),
+            rep_role: None,
+            ..acme
+        });
+        assert!(q.text.contains("representada por seu administrador, Maria"));
+        assert_eq!(q.missing, vec!["profissão do administrador"]);
     }
 
     #[test]
