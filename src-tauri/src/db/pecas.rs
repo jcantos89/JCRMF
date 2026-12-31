@@ -226,6 +226,131 @@ pub fn hardship(conn: &Connection, client_id: i64, today: NaiveDate) -> AppResul
     Ok(DocumentText { text, missing })
 }
 
+/// Texto completo do contrato de honorários, a partir do contrato, do cliente, do advogado
+/// contratado e do processo.
+pub fn contract_text(
+    conn: &Connection,
+    contract_id: i64,
+    today: NaiveDate,
+) -> AppResult<DocumentText> {
+    use crate::db::{cases, contracts};
+    use crate::domain::{cnj, contrato};
+
+    let d = contracts::get(conn, contract_id, &today.format("%Y-%m-%d").to_string())?;
+    let k = &d.contract;
+    let c = clients::get(conn, k.client_id)?;
+    let q = clients::qualification(conn, k.client_id)?;
+    let mut missing: Vec<String> = q.missing.iter().map(|m| m.to_string()).collect();
+
+    let case = k.case_id.map(|id| cases::get(conn, id)).transpose()?;
+    // advogado escolhido → responsável pelo processo → o único advogado ativo do escritório
+    let only_active = || -> AppResult<Option<i64>> {
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM lawyers WHERE active = 1 LIMIT 2")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok((ids.len() == 1).then(|| ids[0]))
+    };
+    let lawyer_id = match k
+        .lawyer_id
+        .or_else(|| case.as_ref().and_then(|x| x.lawyer_id))
+    {
+        Some(id) => Some(id),
+        None => only_active()?,
+    };
+    let lawyer = match lawyer_id {
+        Some(id) => Some((lawyers::get(conn, id)?, lawyers::qualification(conn, id)?)),
+        None => None,
+    };
+    if let Some((l, lq)) = &lawyer {
+        for m in &lq.missing {
+            missing.push(format!("{} de {}", m, l.name));
+        }
+    } else {
+        missing.push("advogado contratado".into());
+    }
+    let forum = k.forum.clone().or_else(|| {
+        c.city
+            .as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(|city| match c.state.as_deref() {
+                Some(uf) if !uf.is_empty() => format!("{city}/{uf}"),
+                _ => city.to_string(),
+            })
+    });
+    if forum.is_none() {
+        missing.push("foro (cidade)".into());
+    }
+    let (place_city, place_uf) = match forum.as_deref().and_then(|f| f.rsplit_once('/')) {
+        Some((city, uf)) => (Some(city.to_string()), Some(uf.to_string())),
+        None => (forum.clone(), None),
+    };
+    let place = pecas::place_and_date(place_city.as_deref(), place_uf.as_deref(), today);
+
+    let parcels: Vec<(NaiveDate, i64)> = d
+        .parcels
+        .iter()
+        .filter_map(|t| {
+            crate::domain::legal::parse_iso_date(&t.date).map(|dt| (dt, t.amount_cents))
+        })
+        .collect();
+    let base = k.fee_cents + k.ibs_cbs_cents + k.inss_cents;
+    let price = contrato::Price {
+        fee: k.fee_cents,
+        ibs_cbs: k.ibs_cbs_cents,
+        inss: k.inss_cents,
+        base,
+        interest: k.interest_cents,
+        total: k.total_cents,
+    };
+    let number = case.as_ref().and_then(|x| x.number.clone()).map(|n| {
+        if n.len() == 20 {
+            cnj::format(&n)
+        } else {
+            n
+        }
+    });
+    let signer = signer(&c);
+    let blank_lawyer =
+        "____________________, inscrito(a) na OAB n.º ________, com endereço profissional na ____________________".to_string();
+    let text = contrato::fee_agreement(&contrato::Agreement {
+        client_kind: &c.kind,
+        client_sex: c.sex.as_deref(),
+        client_name: &c.name,
+        client_qualification: &q.text,
+        client_signer: signer.as_deref(),
+        lawyer_sex: lawyer.as_ref().and_then(|(l, _)| l.sex.as_deref()),
+        lawyer_name: lawyer
+            .as_ref()
+            .map(|(l, _)| l.name.as_str())
+            .unwrap_or("____________________"),
+        lawyer_qualification: lawyer
+            .as_ref()
+            .map(|(_, lq)| &lq.text)
+            .unwrap_or(&blank_lawyer),
+        object: k.object.as_deref(),
+        fallback_object: &k.description,
+        case: case.as_ref().map(|x| contrato::CaseRef {
+            judicial: x.kind == "Judicial",
+            number: number.as_deref(),
+            court: x.court.as_deref(),
+            opposing: x.opposing_party.as_deref(),
+        }),
+        price,
+        installments: k.installments,
+        interest_bp: k.interest_bp,
+        parcels: &parcels,
+        payment_method: d.parcels.first().and_then(|t| t.payment_method.as_deref()),
+        late_fine_bp: k.late_fine_bp,
+        late_interest_bp: k.late_interest_bp,
+        late_index: &k.late_index,
+        forum: forum.as_deref(),
+        place_date: &place,
+    });
+    Ok(DocumentText { text, missing })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,6 +358,34 @@ mod tests {
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, 21).unwrap()
+    }
+
+    #[test]
+    fn contract_text_from_demo_data() {
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn().unwrap();
+        crate::db::seed::seed_demo_at(&mut conn, today()).unwrap();
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM contracts ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(!ids.is_empty());
+        for id in ids {
+            let doc = contract_text(&conn, id, today()).unwrap();
+            let t = &doc.text;
+            assert!(
+                t.starts_with("CONTRATO DE PRESTAÇÃO DE SERVIÇOS ADVOCATÍCIOS"),
+                "{t}"
+            );
+            assert!(t.contains("CLÁUSULA 12ª — DO FORO"));
+            assert!(t.contains(", 21 de dezembro de 2026."));
+            assert!(t.contains("multa moratória de 10% (dez por cento)"));
+            assert!(doc.missing.is_empty(), "{:?}", doc.missing);
+        }
+        assert!(contract_text(&conn, 9999, today()).is_err());
     }
 
     #[test]

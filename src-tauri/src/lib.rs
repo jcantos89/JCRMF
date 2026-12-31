@@ -186,6 +186,7 @@ pub fn run() {
             commands::pecas::documents_powers_info,
             commands::pecas::documents_power_of_attorney,
             commands::pecas::documents_hardship,
+            commands::pecas::documents_contract,
             commands::search::global_search,
             commands::clients::clients_list,
             commands::clients::clients_detail,

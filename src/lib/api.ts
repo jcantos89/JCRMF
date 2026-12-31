@@ -388,6 +388,31 @@ export interface Contract {
   received_count: number;
   parcel_count: number;
   next_due: string | null;
+  /** Honorários (antes dos tributos). */
+  fee_cents: number;
+  ibs_cbs_cents: number;
+  inss_cents: number;
+  /** Juros do parcelamento ao mês em pontos-base (0 = sem juros). */
+  interest_bp: number;
+  interest_cents: number;
+  late_fine_bp: number;
+  late_interest_bp: number;
+  late_index: string;
+  lawyer_id: number | null;
+  lawyer_name: string | null;
+  forum: string | null;
+  object: string | null;
+}
+
+/** Cláusulas editáveis do contrato (texto completo). */
+export interface ContractTerms {
+  object: string | null;
+  lawyer_id: number | null;
+  forum: string | null;
+  late_fine_bp: number;
+  late_interest_bp: number;
+  /** "IPCA" | "INPC" | "IGP-M" | "" (sem correção) */
+  late_index: string;
 }
 
 export interface ContractDetail extends Contract {
@@ -408,12 +433,19 @@ export interface ContractInput {
   category: string;
   payment_method: string | null;
   notes: string | null;
+  /** Honorários; o núcleo calcula o preço final. */
+  fee_cents: number;
+  ibs_cbs: boolean;
+  inss: boolean;
+  with_interest: boolean;
+  terms: ContractTerms;
 }
 
 export interface ContractUpdate {
   description: string;
   case_id: number | null;
   notes: string | null;
+  terms?: ContractTerms;
 }
 
 export interface ContractFilter {
@@ -720,6 +752,8 @@ export const api = {
       call<{ document: DocumentText; saved: PowerOfAttorney }>("documents_power_of_attorney", { clientId, input }),
     /** Gera e copia para a área de transferência. */
     hardship: (clientId: number) => call<DocumentText>("documents_hardship", { clientId }),
+    /** Contrato de honorários completo: gera e copia. */
+    contract: (contractId: number) => call<DocumentText>("documents_contract", { contractId }),
   },
   publications: {
     list: (filter: PublicationFilter) => call<Publication[]>("publications_list", { filter }),

@@ -3,11 +3,15 @@
   // Existente: resumo, parcelas (baixa manual) e edição de descrição, processo e observações.
   import { untrack } from "svelte";
   import {
-    api, errorMessage, type Account, type Category, type ContractDetail, type ContractInput, type PaymentKind, type Transaction,
+    api, errorMessage, type Account, type Category, type ContractDetail, type ContractInput, type ContractTerms, type Lawyer,
+    type PaymentKind, type Transaction,
   } from "../api";
   import { confirmDestructive } from "../confirm.svelte";
   import { formatCaseNumber } from "../documents";
-  import { addMonths, isOverdue, isSettled, monthlyDueDates, PAYMENT_METHODS, splitInstallments } from "../finance";
+  import {
+    addMonths, contractPrice, IBS_CBS_BP, INSS_BP, INSTALLMENT_INTEREST_BP, isOverdue, isSettled, monthlyDueDates,
+    PAYMENT_METHODS, splitInstallments,
+  } from "../finance";
   import { formatBRL, formatDate, todayISO } from "../format";
   import { toast } from "../toast.svelte";
   import { ui } from "../ui.svelte";
@@ -67,6 +71,20 @@
   let categories = $state<Category[]>([]);
   let saving = $state(false);
   let submitted = $state(false);
+  // Tributos somados aos honorários e juros do parcelamento
+  let withIbs = $state(true);
+  let withInss = $state(true);
+  let withInterest = $state(false);
+  // Cláusulas do texto do contrato
+  let object = $state("");
+  let lawyerId = $state<number | null>(null);
+  let forum = $state("");
+  let finePct = $state<number | null>(10);
+  let lateInterestPct = $state<number | null>(1);
+  let lateIndex = $state("IPCA");
+  let lawyers = $state<Lawyer[]>([]);
+  let generateText = $state(true);
+  let generating = $state(false);
 
   const isNew = $derived(contractId == null);
   const n = $derived(kind === "avista" ? 1 : Math.trunc(count ?? 0));
@@ -79,6 +97,58 @@
     caseLabel = d ? (d.case_number ? formatCaseNumber(d.case_number) : d.case_id ? "Processo sem número" : "") : (preset?.case_label ?? "");
     description = d?.description ?? "";
     notes = d?.notes ?? "";
+    object = d?.object ?? "";
+    lawyerId = d?.lawyer_id ?? null;
+    forum = d?.forum ?? "";
+    finePct = (d?.late_fine_bp ?? 1000) / 100;
+    lateInterestPct = (d?.late_interest_bp ?? 100) / 100;
+    lateIndex = d?.late_index ?? "IPCA";
+  }
+
+  const pctErr = (v: number | null, max: number) => (v == null || !(v >= 0) || v > max ? `De 0 a ${max}%.` : "");
+  const fineErr = $derived(pctErr(finePct, 20));
+  const lateErr = $derived(pctErr(lateInterestPct, 10));
+  function terms(): ContractTerms {
+    return {
+      object: object.trim() || null,
+      lawyer_id: lawyerId,
+      forum: forum.trim() || null,
+      late_fine_bp: Math.round((finePct ?? 0) * 100),
+      late_interest_bp: Math.round((lateInterestPct ?? 0) * 100),
+      late_index: lateIndex,
+    };
+  }
+
+  /** Gera o contrato completo e copia (avisa o que faltou no cadastro). */
+  async function generate(id: number) {
+    generating = true;
+    try {
+      const doc = await api.documents.contract(id);
+      toast(
+        doc.missing.length
+          ? `Contrato copiado — cole no editor de texto. Faltou no cadastro: ${doc.missing.join(", ")}.`
+          : "Contrato completo copiado — cole no editor de texto.",
+        doc.missing.length ? "info" : "success",
+        doc.missing.length ? 12000 : 5000,
+      );
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      generating = false;
+    }
+  }
+
+  async function saveAndGenerate() {
+    if (!detail) return;
+    if (fineErr || lateErr) return;
+    try {
+      fill(await api.contracts.update(detail.id, {
+        description: description.trim(), case_id: caseId, notes: notes.trim() || null, terms: terms(),
+      }));
+      await generate(detail.id);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
   }
 
   async function reload() {
@@ -95,6 +165,7 @@
     if (!open) return;
     const id = contractId;
     untrack(() => {
+      api.lawyers.list().then((l) => (lawyers = l)).catch(() => (lawyers = []));
       submitted = false;
       fill(null);
       if (id != null) {
@@ -109,6 +180,10 @@
       dueErrs = [""];
       firstPaid = true;
       firstPaidTouched = false;
+      withIbs = true;
+      withInss = true;
+      withInterest = false;
+      generateText = true;
       category = "Honorários";
       paymentMethod = "";
       Promise.all([api.finance.accounts(), api.finance.categories()])
@@ -154,10 +229,13 @@
     dueErrs = dues.map(() => "");
   }
 
-  const amounts = $derived(splitInstallments(total ?? 0, n));
+  const price = $derived(
+    contractPrice(total ?? 0, withIbs, withInss, n, kind === "parcelado" && withInterest ? INSTALLMENT_INTEREST_BP : 0),
+  );
+  const amounts = $derived(splitInstallments(price.total, n));
   const clientErr = $derived(clientId ? "" : "Escolha o cliente.");
   const descErr = $derived(description.trim() ? "" : "Descreva o contrato.");
-  const totalErr = $derived(total && total > 0 ? (total < n ? "Valor pequeno demais para tantas parcelas." : "") : "Informe o valor total.");
+  const totalErr = $derived(total && total > 0 ? (price.total < n ? "Valor pequeno demais para tantas parcelas." : "") : "Informe o valor dos honorários.");
   const countErr = $derived(kind === "parcelado" && (!Number.isInteger(count) || n < 2 || n > MAX) ? `Informe de 2 a ${MAX} parcelas.` : "");
   const duesErr = $derived(
     dues.slice(0, n).findIndex((d, i) => !d || dueErrs[i]) >= 0
@@ -174,14 +252,19 @@
     const firstBad = [
       [clientErr, "ctf-client"], [descErr, "ctf-desc"], [totalErr, "ctf-total"], [signedErr, "ctf-signed"],
       [countErr, "ctf-count"], [duesErr, `ctf-due-${Math.max(0, dues.findIndex((d, i) => !d || dueErrs[i]))}`],
-      [categoryErr, "ctf-cat"], [accountErr, "ctf-acc"],
+      [categoryErr, "ctf-cat"], [accountErr, "ctf-acc"], [fineErr, "ctf-fine"], [lateErr, "ctf-late"],
     ].find(([err]) => err);
     if (firstBad) return document.getElementById(firstBad[1])?.focus();
     const input: ContractInput = {
       client_id: clientId!,
       case_id: caseId,
       description: description.trim(),
-      total_cents: total!,
+      total_cents: price.total,
+      fee_cents: total!,
+      ibs_cbs: withIbs,
+      inss: withInss,
+      with_interest: kind === "parcelado" && withInterest,
+      terms: terms(),
       payment_kind: kind,
       installments: n,
       signed_at: signedAt,
@@ -204,6 +287,7 @@
       );
       ui.dataChanged();
       open = false;
+      if (generateText) await generate(d.id);
     } catch (err) {
       toast(errorMessage(err), "error");
     } finally {
@@ -214,9 +298,12 @@
   async function saveEdit() {
     if (!detail) return;
     if (descErr) return document.getElementById("ctf-desc")?.focus();
+    if (fineErr || lateErr) return document.getElementById(fineErr ? "ctf-fine" : "ctf-late")?.focus();
     saving = true;
     try {
-      fill(await api.contracts.update(detail.id, { description: description.trim(), case_id: caseId, notes: notes.trim() || null }));
+      fill(await api.contracts.update(detail.id, {
+        description: description.trim(), case_id: caseId, notes: notes.trim() || null, terms: terms(),
+      }));
       toast("Contrato atualizado.");
       ui.dataChanged();
       open = false;
@@ -266,6 +353,10 @@
         </div>
         <dl>
           <div><dt>Total</dt><dd>{formatBRL(detail.total_cents)}</dd></div>
+          {#if detail.total_cents !== detail.fee_cents}<div><dt>Honorários</dt><dd>{formatBRL(detail.fee_cents)}</dd></div>{/if}
+          {#if detail.ibs_cbs_cents}<div><dt>IBS/CBS</dt><dd>{formatBRL(detail.ibs_cbs_cents)}</dd></div>{/if}
+          {#if detail.inss_cents}<div><dt>Contrib. prev.</dt><dd>{formatBRL(detail.inss_cents)}</dd></div>{/if}
+          {#if detail.interest_cents}<div><dt>Juros (1% a.m.)</dt><dd>{formatBRL(detail.interest_cents)}</dd></div>{/if}
           <div><dt>Recebido</dt><dd class="pos">{formatBRL(detail.received_cents)}</dd></div>
           <div><dt>A receber</dt><dd>{formatBRL(detail.pending_cents)}</dd></div>
           {#if detail.overdue_cents}<div><dt>Em atraso</dt><dd class="neg">{formatBRL(detail.overdue_cents)}</dd></div>{/if}
@@ -333,7 +424,7 @@
     {#if isNew}
       <div class="row2">
         <label>
-          <span>Valor total do contrato <span class="req" aria-hidden="true">*</span></span>
+          <span>Honorários <span class="req" aria-hidden="true">*</span></span>
           <MoneyInput id="ctf-total" bind:value={total} aria-invalid={submitted && !!totalErr} />
           {#if submitted && totalErr}<span class="err">{totalErr}</span>{/if}
         </label>
@@ -343,6 +434,25 @@
           {#if signedErr}<span class="err">{signedErr}</span>{/if}
         </label>
       </div>
+
+      {#if total && total > 0}
+        <div class="taxes" role="group" aria-label="Tributos somados aos honorários">
+          <label class="tax">
+            <input type="checkbox" bind:checked={withIbs} />
+            <span>IBS/CBS <span class="muted">({(IBS_CBS_BP / 100).toLocaleString("pt-BR")}%)</span></span>
+            <output class="box">{formatBRL(price.ibs_cbs)}</output>
+          </label>
+          <label class="tax">
+            <input type="checkbox" bind:checked={withInss} />
+            <span>Contribuição previdenciária <span class="muted">({INSS_BP / 100}%)</span></span>
+            <output class="box">{formatBRL(price.inss)}</output>
+          </label>
+          <div class="tax sum">
+            <span>Preço ao cliente{price.interest ? " (antes dos juros)" : ""}</span>
+            <strong>{formatBRL(price.base)}</strong>
+          </div>
+        </div>
+      {/if}
 
       <fieldset>
         <legend>Forma de pagamento</legend>
@@ -355,6 +465,18 @@
       </fieldset>
 
       {#if kind === "parcelado"}
+        <div class="seg interest" role="radiogroup" aria-label="Juros do parcelamento">
+          <button type="button" role="radio" aria-checked={!withInterest} class={{ on: !withInterest }}
+            onclick={() => (withInterest = false)}>Sem juros</button>
+          <button type="button" role="radio" aria-checked={withInterest} class={{ on: withInterest }}
+            onclick={() => (withInterest = true)}>Com juros de 1% ao mês</button>
+        </div>
+        {#if withInterest && total}
+          <p class="hint inline">
+            Juros simples: 1% × {n} meses = {n}% sobre {formatBRL(price.base)} → <strong>{formatBRL(price.interest)}</strong>.
+            Total parcelado: <strong>{formatBRL(price.total)}</strong>.
+          </p>
+        {/if}
         <div class="row2">
           <label>
             <span>Número de parcelas <span class="req" aria-hidden="true">*</span></span>
@@ -427,6 +549,56 @@
       </label>
     {/if}
 
+    <fieldset class="clauses">
+      <legend>Cláusulas do contrato completo</legend>
+      <label>
+        Objeto (serviços contratados)
+        <textarea bind:value={object} rows="2" maxlength="2000"
+          placeholder="Ex.: ajuizamento e acompanhamento de ação revisional de contrato bancário"></textarea>
+        <span class="hint">Em branco: “representação … no processo indicado” (ou a descrição, sem processo).</span>
+      </label>
+      <div class="row2">
+        <label>
+          Advogado contratado
+          <select bind:value={lawyerId}>
+            <option value={null}>{caseId ? "Responsável pelo processo" : "— escolha —"}</option>
+            {#each lawyers as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+          </select>
+        </label>
+        <label>
+          Foro (comarca)
+          <input bind:value={forum} maxlength="100" placeholder="Cidade/UF do cliente" />
+        </label>
+      </div>
+      <div class="row3">
+        <label>
+          Multa (%)
+          <input id="ctf-fine" type="number" min="0" max="20" step="0.5" bind:value={finePct} aria-invalid={!!fineErr} />
+          {#if fineErr}<span class="err">{fineErr}</span>{/if}
+        </label>
+        <label>
+          Mora ao mês (%)
+          <input id="ctf-late" type="number" min="0" max="10" step="0.1" bind:value={lateInterestPct} aria-invalid={!!lateErr} />
+          {#if lateErr}<span class="err">{lateErr}</span>{/if}
+        </label>
+        <label>
+          Correção
+          <select bind:value={lateIndex}>
+            <option value="IPCA">IPCA</option>
+            <option value="INPC">INPC</option>
+            <option value="IGP-M">IGP-M</option>
+            <option value="">Sem correção</option>
+          </select>
+        </label>
+      </div>
+      {#if isNew}
+        <label class="check">
+          <input type="checkbox" bind:checked={generateText} />
+          <span>Ao registrar, gerar o contrato completo e copiar para colar no documento</span>
+        </label>
+      {/if}
+    </fieldset>
+
     <label>
       Observações
       <textarea bind:value={notes} rows="3" maxlength="2000" placeholder="Cláusulas, reajuste, êxito…"></textarea>
@@ -435,8 +607,15 @@
 
   {#snippet footer()}
     {#if detail}<button type="button" class="ghost danger" onclick={remove}>Excluir</button>{/if}
-    <span class="kbd-hint muted"><kbd>Ctrl+Enter</kbd> salva</span>
-    <button type="button" onclick={() => (open = false)}>Cancelar</button>
+    {#if !detail}<span class="kbd-hint muted"><kbd>Ctrl+Enter</kbd> salva</span>{:else}<span class="kbd-hint"></span>{/if}
+    {#if detail}
+      <button type="button" onclick={saveAndGenerate} disabled={generating}
+        title="Salva as cláusulas, gera o contrato completo e copia para a área de transferência">
+        <Icon name="copy" size={15} /><span class="nowrap">{generating ? "Gerando…" : "Gerar contrato completo"}</span>
+      </button>
+    {:else}
+      <button type="button" onclick={() => (open = false)}>Cancelar</button>
+    {/if}
     <button type="submit" form="contract-form" class="primary" disabled={saving || (!isNew && !detail)}>
       {saving ? "Salvando…" : isNew ? "Registrar contrato" : "Salvar"}
     </button>
@@ -447,6 +626,18 @@
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .req { color: var(--danger); }
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; align-items: start; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; align-items: start; }
+  .taxes { display: grid; gap: 0.4rem; padding: 0.7rem 0.8rem; background: var(--surface-2); border-radius: var(--radius); }
+  .tax { display: grid; grid-template-columns: auto 1fr 8.5rem; gap: 0.6rem; align-items: center; font-size: 0.9rem; cursor: pointer; }
+  .tax input { width: auto; margin: 0; }
+  .tax .box { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.35rem 0.6rem; text-align: right;
+    font-variant-numeric: tabular-nums; background: var(--surface); }
+  .tax.sum { grid-template-columns: 1fr auto; cursor: default; border-top: 1px solid var(--border); padding-top: 0.45rem; }
+  .tax.sum strong { font-variant-numeric: tabular-nums; }
+  .seg.interest { margin-top: -0.4rem; }
+  .hint.inline { margin: -0.4rem 0 0; }
+  .clauses { border-top: 1px solid var(--border); padding-top: 0.8rem; gap: 0.75rem; }
+  .clauses legend { font-weight: 600; float: left; width: 100%; margin-bottom: 0.25rem; }
   fieldset { border: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
   legend { padding: 0; margin-bottom: 0.35rem; font-size: 0.9rem; }
   .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; border: 1px solid var(--border); border-radius: var(--radius); padding: 3px; }
@@ -485,5 +676,6 @@
   .acts .small { padding: 0.25rem 0.4rem; }
   .hint { font-size: 0.82rem; color: var(--text-muted); margin: 0.4rem 0 0; }
   .danger { color: var(--danger); }
+  .nowrap { white-space: nowrap; }
   .kbd-hint { margin-right: auto; font-size: 0.82rem; align-self: center; }
 </style>

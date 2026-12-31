@@ -50,3 +50,17 @@ pub fn documents_hardship(
     tracing::info!(client = client_id, "declaração de hipossuficiência gerada");
     Ok(doc)
 }
+
+/// Gera o contrato de honorários completo e copia para a área de transferência.
+#[tauri::command]
+pub fn documents_contract(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    contract_id: i64,
+) -> AppResult<DocumentText> {
+    let today = chrono::Local::now().date_naive();
+    let doc = pecas::contract_text(&*state.db.conn()?, contract_id, today)?;
+    super::copy_to_clipboard(&app, doc.text.clone())?;
+    tracing::info!(contract = contract_id, "contrato de honorários gerado");
+    Ok(doc)
+}

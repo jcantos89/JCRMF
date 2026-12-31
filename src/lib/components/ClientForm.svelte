@@ -13,8 +13,15 @@
   let {
     open = $bindable(false),
     client = null,
+    presetName = "",
     onsaved,
-  }: { open: boolean; client?: Client | null; onsaved?: (c: Client) => void } = $props();
+  }: {
+    open: boolean;
+    client?: Client | null;
+    /** Nome já preenchido ao cadastrar (ex.: parte de uma publicação). */
+    presetName?: string;
+    onsaved?: (c: Client) => void;
+  } = $props();
 
   type Fields = {
     kind: PersonKind;
@@ -107,7 +114,7 @@
           rep_rg_issuer: c.rep_rg_issuer ?? "",
           rep_address: c.rep_address ?? "",
         }
-      : empty();
+      : { ...empty(), name: presetName };
     birthErr = "";
     errors = {};
     touched = {};

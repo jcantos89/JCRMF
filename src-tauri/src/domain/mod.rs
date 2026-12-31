@@ -2,6 +2,7 @@
 
 pub mod address;
 pub mod cnj;
+pub mod contrato;
 pub mod documents;
 pub mod finance;
 pub mod legal;

@@ -5,6 +5,7 @@
   import { todayISO } from "../format";
   import { AREAS, CASE_KINDS, CASE_STATUSES, areaLabel, isClosedStatus } from "../legal";
   import { toast } from "../toast.svelte";
+  import ClientForm from "./ClientForm.svelte";
   import ClientPicker from "./ClientPicker.svelte";
   import DateInput from "./DateInput.svelte";
   import MoneyInput from "./MoneyInput.svelte";
@@ -14,13 +15,48 @@
     open = $bindable(false),
     kase = null,
     presetClient = null,
+    preset = null,
+    parties = [],
     onsaved,
   }: {
     open: boolean;
     kase?: Case | null;
     presetClient?: { id: number; name: string } | null;
+    /** Dados já conhecidos ao cadastrar (ex.: vindos de uma publicação do DJEN). */
+    preset?: { number?: string | null; court?: string | null; notes?: string | null } | null;
+    /** Partes da publicação: atalhos para escolher/cadastrar o cliente. */
+    parties?: string[];
     onsaved?: (c: Case) => void;
   } = $props();
+
+  // Cliente novo sem sair do processo
+  let clientOpen = $state(false);
+  let clientPreset = $state("");
+  function newClient(name = "") {
+    clientPreset = name;
+    clientOpen = true;
+  }
+  const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  const titleCase = (s: string) =>
+    s.toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, sp, ch) => sp + ch.toUpperCase())
+      .replace(/\s(D[aeo]s?|E)\s/g, (m) => m.toLowerCase());
+  /** Parte da publicação → cliente já cadastrado (mesmo nome) ou cadastro novo com o nome preenchido. */
+  async function useParty(name: string) {
+    try {
+      const found = (await api.clients.list({ query: name })).find((c) => fold(c.name) === fold(name));
+      if (found) {
+        f.client_id = found.id;
+        f.client_name = found.name;
+      } else {
+        newClient(titleCase(name));
+      }
+      if (!f.opposing_party.trim()) {
+        f.opposing_party = parties.filter((p) => p !== name).map(titleCase).join("; ");
+      }
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
 
   type Fields = {
     client_id: number | null;
@@ -63,7 +99,10 @@
           area: k.area, status: k.status, opposing_party: k.opposing_party ?? "", value_claim: k.value_claim,
           opened_at: k.opened_at ?? "", closed_at: k.closed_at ?? "", lawyer_id: k.lawyer_id, notes: k.notes ?? "",
         }
-      : { ...blank(), client_id: p?.id ?? null, client_name: p?.name ?? "" };
+      : {
+          ...blank(), client_id: p?.id ?? null, client_name: p?.name ?? "",
+          number: preset?.number ? maskCNJ(preset.number) : "", court: preset?.court ?? "", notes: preset?.notes ?? "",
+        };
     submitted = false;
     // inclui o responsável atual mesmo se desativado, para não perdê-lo ao salvar
     const current = k?.lawyer_id ?? null;
@@ -140,11 +179,23 @@
 
 <SlideOver bind:open title={kase ? "Editar processo" : "Novo processo"} onsubmitshortcut={() => submit()}>
   <form id="case-form" onsubmit={submit} novalidate>
-    <label>
-      <span>Cliente <span class="req" aria-hidden="true">*</span></span>
-      <ClientPicker id="csf-client" bind:value={f.client_id} selectedName={f.client_name} invalid={!!show("client")} />
+    <div class="field">
+      <div class="label-row">
+        <label for="csf-client">Cliente <span class="req" aria-hidden="true">*</span></label>
+        <button type="button" class="add-link" onclick={() => newClient()}>+ Novo cliente</button>
+      </div>
+      <ClientPicker id="csf-client" bind:value={f.client_id} selectedName={f.client_name} invalid={!!show("client")}
+        onpick={(it) => (f.client_name = it?.label ?? "")} />
       {#if show("client")}<span class="err">{show("client")}</span>{/if}
-    </label>
+      {#if parties.length && !f.client_id}
+        <div class="parties">
+          <span class="hint">Partes na publicação — clique para usar como cliente:</span>
+          {#each parties as p (p)}
+            <button type="button" class="chip" onclick={() => useParty(p)}>{p}</button>
+          {/each}
+        </div>
+      {/if}
+    </div>
 
     <div class="seg" role="radiogroup" aria-label="Natureza">
       {#each CASE_KINDS as k (k)}
@@ -249,6 +300,9 @@
   {/snippet}
 </SlideOver>
 
+<ClientForm bind:open={clientOpen} presetName={clientPreset}
+  onsaved={(c) => { f.client_id = c.id; f.client_name = c.name; }} />
+
 <style>
   .seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: var(--radius); padding: 3px; gap: 3px; }
   .seg button { border: none; justify-content: center; padding: 0.4rem; background: transparent; }
@@ -256,6 +310,10 @@
   form { display: grid; gap: 1rem; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; align-items: start; }
   .req { color: var(--danger); }
+  .field { display: grid; gap: 0.3rem; }
+  .parties { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.2rem; }
+  .parties .hint { width: 100%; }
+  .chip { font-size: 0.8rem; padding: 0.2rem 0.55rem; border-radius: 999px; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; }
   .ok { color: var(--success); font-size: 0.82rem; font-weight: 500; }
   .kbd-hint { margin-right: auto; font-size: 0.82rem; align-self: center; }

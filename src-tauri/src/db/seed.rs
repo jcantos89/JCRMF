@@ -322,7 +322,7 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
         } else {
             tx.execute(
                 "UPDATE clients SET rep_name = ?1, rep_role = ?2, rep_sex = ?3, rep_nationality = 'brasileiro',
-                        rep_marital_status = 'casado', rep_profession = 'empresário', rep_cpf = ?4,
+                        rep_marital_status = 'casado', rep_profession = ?8, rep_cpf = ?4,
                         rep_rg = ?5, rep_rg_issuer = 'SSP/DF', rep_address = ?6
                  WHERE id = ?7",
                 params![
@@ -332,7 +332,8 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
                     documents::cpf_from_base(&format!("{:09}", 731_204_560 + i * 13)),
                     format!("{}.456.789-0", 20 + i),
                     format!("Rua Exemplo, {}, {city}/{uf}, CEP {}-{}", 500 + i * 11, &cep[..5], &cep[5..]),
-                    id
+                    id,
+                    if i % 2 == 0 { "empresário" } else { "empresária" }
                 ],
             )?;
         }
@@ -580,7 +581,11 @@ pub fn seed_demo_at(conn: &mut Connection, today: NaiveDate) -> AppResult<SeedRe
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?,
             None => (
-                "10045671220268260100".to_string(),
+                {
+                    let year = today.year().to_string();
+                    let dv = cnj::check_digits("1004321", &year, "8", "26", "0100");
+                    format!("1004321{dv}{year}8260100")
+                },
                 "TJSP — 2ª Vara da Família e Sucessões do Foro Central".to_string(),
             ),
         };
@@ -764,7 +769,10 @@ mod tests {
             assert!(documents::is_valid_for_kind(&kind, &doc), "{kind} {doc}");
         }
         let mut stmt = c
-            .prepare("SELECT number FROM cases WHERE kind = 'Judicial'")
+            .prepare(
+                "SELECT number FROM cases WHERE kind = 'Judicial'
+                     UNION ALL SELECT case_number FROM publications WHERE case_number IS NOT NULL",
+            )
             .unwrap();
         let nums: Vec<String> = stmt
             .query_map([], |r| r.get(0))

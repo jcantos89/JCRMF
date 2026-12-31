@@ -9,6 +9,8 @@
   import { toast } from "../toast.svelte";
   import { ui } from "../ui.svelte";
   import CasePicker from "./CasePicker.svelte";
+  import CaseForm from "./CaseForm.svelte";
+  import ClientForm from "./ClientForm.svelte";
   import ClientPicker from "./ClientPicker.svelte";
   import DateInput from "./DateInput.svelte";
   import SlideOver from "./SlideOver.svelte";
@@ -43,6 +45,9 @@
   let lawyers = $state<Lawyer[]>([]);
   let saving = $state(false);
   let submitted = $state(false);
+  // Processo / cliente novos sem sair da tarefa
+  let caseOpen = $state(false);
+  let clientOpen = $state(false);
 
   $effect(() => {
     if (!open) return;
@@ -204,25 +209,31 @@
       </label>
     {/if}
 
-    <label>
-      Processo
-      <CasePicker bind:value={caseId} selectedLabel={caseLabel}
+    <div class="field">
+      <div class="label-row">
+        <label for="tf-case">Processo</label>
+        <button type="button" class="add-link" onclick={() => (caseOpen = true)}>+ Novo processo</button>
+      </div>
+      <CasePicker id="tf-case" bind:value={caseId} selectedLabel={caseLabel}
         onpick={(it) => {
           caseLabel = it?.label ?? "";
           if (it?.clientId) { clientId = it.clientId; clientName = it.clientName ?? ""; }
         }} />
-    </label>
+    </div>
 
-    <label>
-      Cliente
+    <div class="field">
+      <div class="label-row">
+        <label for="tf-client">Cliente</label>
+        {#if !caseId}<button type="button" class="add-link" onclick={() => (clientOpen = true)}>+ Novo cliente</button>{/if}
+      </div>
       {#if caseId}
-        <input value={clientName} disabled title="Definido pelo processo" />
+        <input id="tf-client" value={clientName} disabled title="Definido pelo processo" />
         <span class="hint">Definido pelo processo.</span>
       {:else}
-        <ClientPicker bind:value={clientId} selectedName={clientName} clearable
+        <ClientPicker id="tf-client" bind:value={clientId} selectedName={clientName} clearable
           onpick={(it) => (clientName = it?.label ?? "")} />
       {/if}
-    </label>
+    </div>
 
     <label>
       Responsável
@@ -248,9 +259,19 @@
   {/snippet}
 </SlideOver>
 
+<CaseForm bind:open={caseOpen} presetClient={clientId ? { id: clientId, name: clientName } : null}
+  onsaved={(k) => {
+    caseId = k.id;
+    caseLabel = k.number ? formatCaseNumber(k.number) : [k.area, k.court].filter(Boolean).join(" — ") || "Processo sem número";
+    clientId = k.client_id;
+    clientName = k.client_name;
+  }} />
+<ClientForm bind:open={clientOpen} onsaved={(c) => { clientId = c.id; clientName = c.name; }} />
+
 <style>
   form { display: grid; gap: 1rem; }
   .req { color: var(--danger); }
+  .field { display: grid; gap: 0.3rem; }
   .row { display: grid; grid-template-columns: 9.5rem 1fr; gap: 0.75rem; align-items: end; }
   .row.time { grid-template-columns: 9.5rem 1fr; align-items: start; }
   .quick { display: flex; gap: 0.3rem; flex-wrap: wrap; padding-bottom: 2px; }

@@ -118,3 +118,10 @@ kbd {
 .page { padding: 1.5rem 2rem 3rem; max-width: 1200px; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
 .page-head p { margin: 0.25rem 0 0; }
+
+/* Botão com cara de link ("+ Novo cliente" ao lado de um campo). */
+.add-link { border: none; background: none; padding: 0; color: var(--accent); font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+.add-link:hover { text-decoration: underline; background: none; }
+/* Rótulo com ação à direita. */
+.label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; font-size: 0.9rem; font-weight: 500; }
+.label-row > label { display: block; }

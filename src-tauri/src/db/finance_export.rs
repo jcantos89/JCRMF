@@ -481,6 +481,7 @@ mod tests {
                 category: "Honorários".into(),
                 payment_method: Some("PIX".into()),
                 notes: None,
+                ..Default::default()
             },
         )
         .unwrap();

@@ -91,6 +91,32 @@ export function splitInstallments(total: number, n: number): number[] {
   return v;
 }
 
+/** Alíquotas somadas aos honorários do contrato (pontos-base: 1% = 100). */
+export const IBS_CBS_BP = 735;
+export const INSS_BP = 1100;
+/** Juros simples do parcelamento: 1% ao mês. */
+export const INSTALLMENT_INTEREST_BP = 100;
+
+export interface ContractPrice {
+  fee: number;
+  ibs_cbs: number;
+  inss: number;
+  base: number;
+  interest: number;
+  total: number;
+}
+
+const bpOf = (cents: number, bp: number) => Math.floor((cents * bp + 5000) / 10000);
+
+/** Mesmo cálculo do núcleo: tributos sobre os honorários, somados; juros simples pelo prazo. */
+export function contractPrice(fee: number, ibsCbs: boolean, inss: boolean, n: number, interestBp: number): ContractPrice {
+  const t1 = ibsCbs ? bpOf(fee, IBS_CBS_BP) : 0;
+  const t2 = inss ? bpOf(fee, INSS_BP) : 0;
+  const base = fee + t1 + t2;
+  const interest = n > 1 ? bpOf(base, interestBp * n) : 0;
+  return { fee, ibs_cbs: t1, inss: t2, base, interest, total: base + interest };
+}
+
 /** "Parcela 2/5", "À vista" ou null para lançamentos avulsos. */
 export function installmentLabel(t: { contract_id: number | null; installment_no: number | null; installments: number | null }): string | null {
   if (t.contract_id == null) return null;

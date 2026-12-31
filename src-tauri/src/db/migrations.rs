@@ -18,6 +18,7 @@ const MIGRATIONS_SLICE: &[M<'static>] = &[
     M::up(include_str!(
         "../../migrations/0007_aniversario_representante.sql"
     )),
+    M::up(include_str!("../../migrations/0008_contrato_completo.sql")),
 ];
 
 /// Versão de esquema mais recente que este binário conhece.

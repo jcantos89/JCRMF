@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addMonths, currentPeriod, installmentLabel, isOverdue, lastDay, monthlyDueDates, periodLabel, periodRange, settledStatus,
-  shiftPeriod, signed, splitInstallments,
+  shiftPeriod, signed, splitInstallments, contractPrice,
 } from "./finance";
 
 describe("financeiro", () => {
@@ -56,5 +56,16 @@ describe("parcelas", () => {
     expect(installmentLabel({ contract_id: null, installment_no: null, installments: null })).toBeNull();
     expect(installmentLabel({ contract_id: 1, installment_no: 1, installments: 1 })).toBe("À vista");
     expect(installmentLabel({ contract_id: 1, installment_no: 2, installments: 5 })).toBe("Parcela 2/5");
+  });
+});
+
+describe("contractPrice", () => {
+  it("soma tributos e juros simples como o núcleo", () => {
+    expect(contractPrice(1_000_000, true, true, 1, 0)).toEqual({
+      fee: 1_000_000, ibs_cbs: 73_500, inss: 110_000, base: 1_183_500, interest: 0, total: 1_183_500,
+    });
+    expect(contractPrice(1_200_000, false, false, 12, 100).total).toBe(1_344_000);
+    expect(contractPrice(1_200_000, true, true, 3, 100).total).toBe(1_462_806);
+    expect(contractPrice(333, true, false, 1, 0).ibs_cbs).toBe(24);
   });
 });

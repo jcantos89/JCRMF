@@ -29,7 +29,8 @@
       restoreFocus = document.activeElement as HTMLElement | null;
       const first =
         panel.querySelector<HTMLElement>("[data-autofocus]") ??
-        panel.querySelector<HTMLElement>("input, select, textarea, button:not(.close)");
+        panel.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea") ??
+        panel.querySelector<HTMLElement>("button:not(.close)");
       (first ?? panel).focus();
       return () => restoreFocus?.focus();
     }

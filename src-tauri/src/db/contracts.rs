@@ -10,6 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::db::finance::{self, validate_transaction, Transaction, TransactionInput, TX_SELECT};
+use crate::domain::contrato::{self, Price, INSTALLMENT_INTEREST_BP, LATE_INDEXES};
 use crate::domain::finance::split_installments;
 use crate::domain::legal;
 use crate::error::{AppError, AppResult};
@@ -41,6 +42,20 @@ pub struct Contract {
     pub parcel_count: i64,
     /// Próximo vencimento em aberto.
     pub next_due: Option<String>,
+    /// Honorários (antes dos tributos).
+    pub fee_cents: i64,
+    pub ibs_cbs_cents: i64,
+    pub inss_cents: i64,
+    /// Juros do parcelamento ao mês, em pontos-base (0 = sem juros; 100 = 1%).
+    pub interest_bp: i64,
+    pub interest_cents: i64,
+    pub late_fine_bp: i64,
+    pub late_interest_bp: i64,
+    pub late_index: String,
+    pub lawyer_id: Option<i64>,
+    pub lawyer_name: Option<String>,
+    pub forum: Option<String>,
+    pub object: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -67,6 +82,33 @@ pub struct ContractInput {
     pub category: String,
     pub payment_method: Option<String>,
     pub notes: Option<String>,
+    /// Honorários. Com ele, o núcleo calcula o preço final (tributos + juros) e ignora
+    /// `total_cents`; sem ele (versões antigas), `total_cents` são os honorários.
+    #[serde(default)]
+    pub fee_cents: Option<i64>,
+    /// Soma IBS/CBS (7,35% dos honorários) ao preço.
+    #[serde(default)]
+    pub ibs_cbs: bool,
+    /// Soma a contribuição previdenciária (11% dos honorários) ao preço.
+    #[serde(default)]
+    pub inss: bool,
+    /// Parcelado com juros simples de 1% ao mês.
+    #[serde(default)]
+    pub with_interest: bool,
+    #[serde(default)]
+    pub terms: Option<ContractTerms>,
+}
+
+/// Encargos de mora, advogado contratado e foro — usados no texto do contrato; editáveis.
+#[derive(Debug, Deserialize, Clone)]
+pub struct ContractTerms {
+    #[serde(default)]
+    pub object: Option<String>,
+    pub lawyer_id: Option<i64>,
+    pub forum: Option<String>,
+    pub late_fine_bp: i64,
+    pub late_interest_bp: i64,
+    pub late_index: String,
 }
 
 /// O que pode mudar depois de criado. Valores e datas mudam parcela a parcela.
@@ -75,6 +117,15 @@ pub struct ContractUpdate {
     pub description: String,
     pub case_id: Option<i64>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub terms: Option<ContractTerms>,
+}
+
+/// Texto pronto (já copiado) e o que faltou no cadastro.
+#[derive(Debug, Serialize)]
+pub struct ContractText {
+    pub text: String,
+    pub missing: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -95,10 +146,14 @@ const SELECT: &str =
         COALESCE(SUM(CASE WHEN t.status = 'Previsto' AND t.date < ?1 THEN t.amount_cents END), 0),
         COUNT(CASE WHEN t.status <> 'Previsto' THEN 1 END),
         COUNT(t.id),
-        MIN(CASE WHEN t.status = 'Previsto' THEN t.date END)
+        MIN(CASE WHEN t.status = 'Previsto' THEN t.date END),
+        COALESCE(ct.fee_cents, ct.total_cents), ct.ibs_cbs_cents, ct.inss_cents, ct.interest_bp,
+        ct.interest_cents, ct.late_fine_bp, ct.late_interest_bp, ct.late_index, ct.lawyer_id, lw.name,
+        ct.forum, ct.object
      FROM contracts ct
      JOIN clients c ON c.id = ct.client_id
      LEFT JOIN cases k ON k.id = ct.case_id
+     LEFT JOIN lawyers lw ON lw.id = ct.lawyer_id
      LEFT JOIN transactions t ON t.contract_id = ct.id";
 
 fn map(r: &rusqlite::Row<'_>) -> rusqlite::Result<Contract> {
@@ -122,6 +177,18 @@ fn map(r: &rusqlite::Row<'_>) -> rusqlite::Result<Contract> {
         received_count: r.get(16)?,
         parcel_count: r.get(17)?,
         next_due: r.get(18)?,
+        fee_cents: r.get(19)?,
+        ibs_cbs_cents: r.get(20)?,
+        inss_cents: r.get(21)?,
+        interest_bp: r.get(22)?,
+        interest_cents: r.get(23)?,
+        late_fine_bp: r.get(24)?,
+        late_interest_bp: r.get(25)?,
+        late_index: r.get(26)?,
+        lawyer_id: r.get(27)?,
+        lawyer_name: r.get(28)?,
+        forum: r.get(29)?,
+        object: r.get(30)?,
     })
 }
 
@@ -214,6 +281,61 @@ fn check_notes(n: Option<String>) -> AppResult<Option<String>> {
     Ok(n)
 }
 
+/// Valida os encargos de mora, o advogado e o foro.
+fn check_terms(conn: &Connection, t: &ContractTerms) -> AppResult<ContractTerms> {
+    if !(0..=2000).contains(&t.late_fine_bp) {
+        return Err(AppError::validation("Multa por atraso: de 0% a 20%."));
+    }
+    if !(0..=1000).contains(&t.late_interest_bp) {
+        return Err(AppError::validation("Juros de mora: de 0% a 10% ao mês."));
+    }
+    let index = t.late_index.trim().to_uppercase();
+    if !LATE_INDEXES.contains(&index.as_str()) {
+        return Err(AppError::validation("Índice de correção desconhecido."));
+    }
+    if let Some(l) = t.lawyer_id {
+        let ok: Option<i64> = conn
+            .query_row("SELECT id FROM lawyers WHERE id = ?1", [l], |r| r.get(0))
+            .optional()?;
+        if ok.is_none() {
+            return Err(AppError::validation("Advogado não encontrado."));
+        }
+    }
+    let forum = clean(t.forum.clone());
+    if forum.as_ref().is_some_and(|f| f.chars().count() > 100) {
+        return Err(AppError::validation("Foro: no máximo 100 caracteres."));
+    }
+    let object = clean(t.object.clone());
+    if object.as_ref().is_some_and(|o| o.chars().count() > 2000) {
+        return Err(AppError::validation("Objeto: no máximo 2.000 caracteres."));
+    }
+    Ok(ContractTerms {
+        object,
+        lawyer_id: t.lawyer_id,
+        forum,
+        late_fine_bp: t.late_fine_bp,
+        late_interest_bp: t.late_interest_bp,
+        late_index: index,
+    })
+}
+
+fn save_terms(conn: &Connection, id: i64, t: &ContractTerms) -> AppResult<()> {
+    conn.execute(
+        "UPDATE contracts SET lawyer_id = ?1, forum = ?2, late_fine_bp = ?3, late_interest_bp = ?4,
+                late_index = ?5, object = ?7 WHERE id = ?6",
+        params![
+            t.lawyer_id,
+            t.forum,
+            t.late_fine_bp,
+            t.late_interest_bp,
+            t.late_index,
+            id,
+            t.object
+        ],
+    )?;
+    Ok(())
+}
+
 /// O processo precisa existir e ser do mesmo cliente do contrato.
 fn check_case(conn: &Connection, client_id: i64, case_id: Option<i64>) -> AppResult<()> {
     if let Some(cid) = case_id {
@@ -257,8 +379,16 @@ pub fn create(conn: &Connection, input: ContractInput) -> AppResult<ContractDeta
         return Err(AppError::validation("Selecione o cliente do contrato."));
     }
     check_case(conn, input.client_id, input.case_id)?;
-    if input.total_cents <= 0 {
-        return Err(AppError::validation("Informe o valor total do contrato."));
+    let terms = input
+        .terms
+        .as_ref()
+        .map(|t| check_terms(conn, t))
+        .transpose()?;
+    let fee = input.fee_cents.unwrap_or(input.total_cents);
+    if fee <= 0 {
+        return Err(AppError::validation(
+            "Informe o valor total dos honorários.",
+        ));
     }
     let n = match input.payment_kind.as_str() {
         "avista" => 1,
@@ -276,7 +406,27 @@ pub fn create(conn: &Connection, input: ContractInput) -> AppResult<ContractDeta
             ))
         }
     };
-    if input.total_cents < n {
+    let p: Price = if input.fee_cents.is_some() {
+        contrato::price(
+            fee,
+            input.ibs_cbs,
+            input.inss,
+            n,
+            if input.with_interest && n > 1 {
+                INSTALLMENT_INTEREST_BP
+            } else {
+                0
+            },
+        )
+    } else {
+        contrato::price(fee, false, false, 1, 0)
+    };
+    let interest_bp = if p.interest > 0 {
+        INSTALLMENT_INTEREST_BP
+    } else {
+        0
+    };
+    if p.total < n {
         return Err(AppError::validation(
             "O valor total é pequeno demais para tantas parcelas.",
         ));
@@ -302,24 +452,39 @@ pub fn create(conn: &Connection, input: ContractInput) -> AppResult<ContractDeta
         dates.push(d.format("%Y-%m-%d").to_string());
     }
 
-    let amounts = split_installments(input.total_cents, n);
+    let amounts = split_installments(p.total, n);
     let tx = conn.unchecked_transaction()?;
     tx.execute(
         "INSERT INTO contracts (client_id, case_id, description, total_cents, payment_kind, installments,
-                                signed_at, notes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                signed_at, notes, fee_cents, ibs_cbs_cents, inss_cents, interest_bp,
+                                interest_cents)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             input.client_id,
             input.case_id,
             description,
-            input.total_cents,
+            p.total,
             input.payment_kind,
             n,
             signed_at,
-            notes
+            notes,
+            p.fee,
+            p.ibs_cbs,
+            p.inss,
+            interest_bp,
+            p.interest
         ],
     )?;
     let id = tx.last_insert_rowid();
+    if let Some(t) = &terms {
+        save_terms(&tx, id, t)?;
+    } else {
+        // padrão: advogado do processo
+        tx.execute(
+            "UPDATE contracts SET lawyer_id = (SELECT lawyer_id FROM cases WHERE id = ?1) WHERE id = ?2",
+            params![input.case_id, id],
+        )?;
+    }
     for (i, (amount, date)) in amounts.into_iter().zip(dates).enumerate() {
         let no = i as i64 + 1;
         let paid = no == 1 && input.first_paid;
@@ -376,7 +541,15 @@ pub fn update(conn: &Connection, id: i64, input: ContractUpdate) -> AppResult<Co
         .optional()?
         .ok_or(AppError::NotFound)?;
     check_case(conn, client_id, input.case_id)?;
+    let terms = input
+        .terms
+        .as_ref()
+        .map(|t| check_terms(conn, t))
+        .transpose()?;
     let tx = conn.unchecked_transaction()?;
+    if let Some(t) = &terms {
+        save_terms(&tx, id, t)?;
+    }
     tx.execute(
         "UPDATE contracts SET description = ?1, case_id = ?2, notes = ?3 WHERE id = ?4",
         params![description, input.case_id, notes, id],
@@ -472,6 +645,112 @@ mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn taxes_and_interest_compose_the_price() {
+        let db = setup();
+        let c = db.conn().unwrap();
+        c.execute_batch(
+            "INSERT INTO lawyers (id, name, oab, oab_uf) VALUES (5, 'Rafael', '123', 'SP');",
+        )
+        .unwrap();
+        let d = create(
+            &c,
+            ContractInput {
+                fee_cents: Some(1_200_000),
+                total_cents: 1, // ignorado: o núcleo calcula
+                installments: 12,
+                due_dates: (1..=12).map(|m| format!("2027-{m:02}-10")).collect(),
+                first_paid: false,
+                ibs_cbs: false,
+                inss: false,
+                with_interest: true,
+                terms: Some(ContractTerms {
+                    object: None,
+                    lawyer_id: Some(5),
+                    forum: Some(" São Paulo/SP ".into()),
+                    late_fine_bp: 200,
+                    late_interest_bp: 100,
+                    late_index: "inpc".into(),
+                }),
+                ..input(&c)
+            },
+        )
+        .unwrap();
+        let k = &d.contract;
+        assert_eq!(
+            (k.fee_cents, k.interest_cents, k.total_cents),
+            (1_200_000, 144_000, 1_344_000)
+        );
+        assert_eq!(k.interest_bp, 100);
+        assert!(d.parcels.iter().all(|p| p.amount_cents == 112_000));
+        assert_eq!(
+            (k.lawyer_id, k.forum.as_deref()),
+            (Some(5), Some("São Paulo/SP"))
+        );
+        assert_eq!((k.late_fine_bp, k.late_index.as_str()), (200, "INPC"));
+
+        let t = create(
+            &c,
+            ContractInput {
+                fee_cents: Some(1_000_000),
+                payment_kind: "avista".into(),
+                due_dates: vec!["2027-01-10".into()],
+                ibs_cbs: true,
+                inss: true,
+                with_interest: true, // à vista não tem juros
+                ..input(&c)
+            },
+        )
+        .unwrap()
+        .contract;
+        assert_eq!(
+            (
+                t.ibs_cbs_cents,
+                t.inss_cents,
+                t.interest_cents,
+                t.total_cents
+            ),
+            (73_500, 110_000, 0, 1_183_500)
+        );
+        assert_eq!(t.lawyer_id, None, "processo sem advogado");
+        assert_eq!(
+            (t.late_fine_bp, t.late_interest_bp, t.late_index.as_str()),
+            (1000, 100, "IPCA")
+        );
+
+        let bad = |terms: ContractTerms| {
+            create(
+                &c,
+                ContractInput {
+                    fee_cents: Some(100),
+                    terms: Some(terms),
+                    ..input(&c)
+                },
+            )
+            .is_err()
+        };
+        let ok = ContractTerms {
+            object: None,
+            lawyer_id: None,
+            forum: None,
+            late_fine_bp: 1000,
+            late_interest_bp: 100,
+            late_index: "IPCA".into(),
+        };
+        assert!(bad(ContractTerms {
+            late_fine_bp: 2500,
+            ..ok.clone()
+        }));
+        assert!(bad(ContractTerms {
+            late_index: "dólar".into(),
+            ..ok.clone()
+        }));
+        assert!(bad(ContractTerms {
+            lawyer_id: Some(99),
+            ..ok
+        }));
+    }
+
     fn input(c: &Connection) -> ContractInput {
         ContractInput {
             client_id: 1,
@@ -491,6 +770,7 @@ mod tests {
             category: "Honorários".into(),
             payment_method: Some("PIX".into()),
             notes: None,
+            ..Default::default()
         }
     }
 
@@ -635,6 +915,7 @@ mod tests {
                 description: "Contrato Ana".into(),
                 case_id: None,
                 notes: Some(" obs ".into()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -652,7 +933,8 @@ mod tests {
             ContractUpdate {
                 description: "x".into(),
                 case_id: Some(11),
-                notes: None
+                notes: None,
+                ..Default::default()
             }
         )
         .is_err());

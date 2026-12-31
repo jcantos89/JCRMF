@@ -6,6 +6,7 @@
   import { router } from "../router.svelte";
   import { toast } from "../toast.svelte";
   import Badge from "./Badge.svelte";
+  import CaseForm from "./CaseForm.svelte";
   import Icon from "./Icon.svelte";
   import SlideOver from "./SlideOver.svelte";
 
@@ -55,6 +56,26 @@
     }
   }
 
+  // Processo da publicação ainda não cadastrado → cadastra (e o cliente, se preciso) a partir dela.
+  let caseOpen = $state(false);
+  const casePreset = $derived(
+    pub
+      ? {
+          number: pub.case_number,
+          court: [pub.court, pub.organ].filter(Boolean).join(" — ") || null,
+          notes: `Cadastrado a partir da publicação no DJEN de ${formatDate(pub.date)}${pub.class_name ? ` (${pub.class_name})` : ""}.`,
+        }
+      : null,
+  );
+  async function caseSaved() {
+    if (!pub) return;
+    try {
+      onchanged?.(await api.publications.get(pub.id));
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
   function go(section: "processos" | "clientes", id: number) {
     open = false;
     router.go(section, id);
@@ -80,6 +101,7 @@
               <a href={`#/processos/${pub.case_id}`} onclick={(e) => { e.preventDefault(); go("processos", pub!.case_id!); }}>{formatCaseNumber(pub.case_number)}</a>
             {:else}
               {formatCaseNumber(pub.case_number)} <span class="muted">(não cadastrado)</span>
+              <button type="button" class="add-link" onclick={() => (caseOpen = true)}>Cadastrar processo</button>
             {/if}
             {#if pub.class_name}<span class="muted"> · {pub.class_name}</span>{/if}
           </dd>
@@ -102,12 +124,19 @@
       <button type="button" onclick={copy}><Icon name="copy" size={15} />Copiar</button>
       {#if pub.link}<button type="button" onclick={() => openDoc("link")} title="Abre no navegador (internet)"><Icon name="external" size={15} />No tribunal</button>{/if}
       {#if pub.hash}<button type="button" onclick={() => openDoc("certidao")} title="Certidão de publicação do DJEN (internet)"><Icon name="external" size={15} />Certidão</button>{/if}
+      {#if pub.case_number && !pub.case_id}
+        <button type="button" onclick={() => (caseOpen = true)} title="Cadastra o processo (e o cliente, se ainda não tiver cadastro)">
+          <Icon name="scale" size={15} />Cadastrar processo
+        </button>
+      {/if}
       {#if !pub.task_id || !pub.task_status}
         <button type="button" class="primary" onclick={() => ontask?.(pub!)}>Transformar em tarefa</button>
       {/if}
     {/if}
   {/snippet}
 </SlideOver>
+
+<CaseForm bind:open={caseOpen} preset={casePreset} parties={pub?.parties ?? []} onsaved={caseSaved} />
 
 <style>
   .meta { display: grid; gap: 0.6rem; }
